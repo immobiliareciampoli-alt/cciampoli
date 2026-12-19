@@ -1,8 +1,8 @@
-CIAPÒ STUDIO / 0.9
+CIAPÒ STUDIO / 0.9.1
 Ambiente di composizione MIDI nativo per macOS · Prototipo sperimentale
 
 INSTALLAZIONE
-1. Apri Ciapo_Studio_0.9_Mac.dmg.
+1. Apri Ciapo_Studio_0.9.1_Mac.dmg.
 2. Trascina Ciapo Studio.app in Applicazioni.
 3. Espelli l'immagine disco e avvia l'app. Puoi sostituire la versione precedente (non modifica i tuoi MIDI).
 Supporta macOS 12+ su Intel e Apple Silicon. Il pacchetto è firmato localmente,
@@ -211,3 +211,7 @@ NOVITÀ 0.9 – WORKSPACE & VOICE
   Offset, tagli e tempo del progetto vengono considerati per il leggio.
   Per l’AI si invia una copia mono a 16 kHz, max 12 minuti per analisi.
   Il costo API è separato da ChatGPT. Nessuna chiave memorizzata.
+
+NOVITÀ 0.9.1 – PANNELLI REGOLABILI
+Trascina verso destra o sinistra le due barre verticali fra Tracce, Arrangiamento e pannello laterale. Le finestre Mixer e Editor sono ridimensionabili. Vista > Ripristina larghezze pannelli riporta le colonne alle dimensioni iniziali.
+Il pulsante rosso REC è ora nella barra di trasporto accanto a Riproduci, Stop e Avanti.

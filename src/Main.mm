@@ -118,7 +118,7 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
     for(int ch=0;ch<2;ch++){float v=ch?self.r:self.l;double db=20*log10(std::max(1e-6f,v));CGFloat fill=std::clamp((db+60)/60.,0.,1.);CGFloat w=(b.size.width-5)/2;NSRect r=NSMakeRect(2+ch*(w+1),2,w,(b.size.height-4)*fill);[(db> -3?rgb(239,145,91):rgb(113,211,183)) setFill];NSRectFill(r);}
 }
 @end
-@interface Studio:NSObject<NSApplicationDelegate,NSTableViewDataSource,NSTableViewDelegate,NSWindowDelegate>{
+@interface Studio:NSObject<NSApplicationDelegate,NSTableViewDataSource,NSTableViewDelegate,NSWindowDelegate,NSSplitViewDelegate>{
     Midi original,working;BOOL loaded,busy,sequenceValid,notationDirty,chartDirty,transcribing,scoreReadable;std::vector<size_t> visibleTracks;double cursor;NSInteger lastSelectedTrack;
     Part scorePart;std::vector<ChartBar> leadBars;NSInteger viewMode,scoreTrack,scoreStaffMode,scoreSnap,chartDensity;NSUInteger projectGeneration;
     std::vector<Midi> editUndo;
@@ -127,6 +127,7 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
     BOOL transportRunning,recording,bounceTap;double playStarted,playStartSeconds,recordOffset,recordStarted,bounceOldCursor;
 }
 @property(nonatomic,strong) NSWindow *window;
+@property(nonatomic,strong) NSSplitView *workspaceSplit;
 @property(nonatomic,strong) AVAudioEngine *engine;
 @property(nonatomic,strong) AVAudioSequencer *sequence;
 @property(nonatomic,strong) NSMutableDictionary<NSNumber*,ChannelStrip*> *strips;
@@ -178,24 +179,25 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
 @implementation Studio
 - (void)applicationDidFinishLaunching:(NSNotification*)n{
     (void)n;lastSelectedTrack=-1;scoreTrack=-1;scoreSnap=2;chartDensity=2;scoreReadable=YES;notationDirty=YES;chartDirty=YES;self.clips=[NSMutableDictionary dictionary];self.undoChords=[NSMutableArray array];self.undoMedia=[NSMutableArray array];self.undoLyrics=[NSMutableArray array];self.trackIcons=[NSMutableDictionary dictionary];self.chordEdits=[NSMutableDictionary dictionary];self.lyrics=[NSMutableDictionary dictionary];self.engine=[AVAudioEngine new];self.strips=[NSMutableDictionary dictionary];self.pluginWindows=[NSMutableDictionary dictionary];self.factories=[NSMutableDictionary dictionary];self.values=[NSMutableDictionary dictionary];self.instruments=[NSMutableArray array];self.effects=[NSMutableArray array];self.instrumentNames=[NSMutableArray array];self.effectNames=[NSMutableArray array];
-    self.window=[[NSWindow alloc]initWithContentRect:NSMakeRect(100,100,1370,810) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];self.window.releasedWhenClosed=NO;self.window.title=@"Ciapò Studio 0.9";self.window.minSize=NSMakeSize(1250,680);self.window.delegate=self;self.window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    self.window=[[NSWindow alloc]initWithContentRect:NSMakeRect(100,100,1370,810) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];self.window.releasedWhenClosed=NO;self.window.title=@"Ciapò Studio 0.9.1";self.window.minSize=NSMakeSize(1250,680);self.window.delegate=self;self.window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     NSView *root=self.window.contentView;root.wantsLayer=YES;root.layer.backgroundColor=rgb(19,23,29).CGColor;CGFloat W=root.bounds.size.width,H=root.bounds.size.height;
     NSView *bar=box(NSMakeRect(15,H-119,W-30,104),panel());bar.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;[root addSubview:bar];
     [bar addSubview:label(@"Ciapò Studio",NSMakeRect(14,66,235,27),23,ink(),NSFontWeightSemibold)];self.fileName=label(@"Nessun brano",NSMakeRect(16,44,240,20),12,dim());[bar addSubview:self.fileName];
     [bar addSubview:btn(@"Apri MIDI…",NSMakeRect(12,8,105,30),self,@selector(openMidi:))];[bar addSubview:btn(@"+ Aggiungi",NSMakeRect(115,8,102,30),self,@selector(addMidi:))];
     self.exportMenu=[[NSPopUpButton alloc]initWithFrame:NSMakeRect(220,8,130,30) pullsDown:YES];[self.exportMenu addItemsWithTitles:@[@"Esporta MIDI…",@"Tutte le tracce",@"Traccia selezionata"]];self.exportMenu.target=self;self.exportMenu.action=@selector(exportChoice:);[bar addSubview:self.exportMenu];[bar addSubview:btn(@"Salva progetto",NSMakeRect(243,68,108,27),self,@selector(saveProject:))];
-    CGFloat tx=362;[bar addSubview:btn(@"|◀",NSMakeRect(tx,61,49,32),self,@selector(toStart:))];[bar addSubview:btn(@"◀◀",NSMakeRect(tx+51,61,53,32),self,@selector(back:))];
-    self.playButton=btn(@"▶ Riproduci",NSMakeRect(tx+106,61,129,32),self,@selector(toggle:));[bar addSubview:self.playButton];[bar addSubview:btn(@"■ Stop",NSMakeRect(tx+237,61,78,32),self,@selector(stop:))];[bar addSubview:btn(@"▶▶",NSMakeRect(tx+317,61,55,32),self,@selector(forward:))];
+    CGFloat tx=362;[bar addSubview:btn(@"|◀",NSMakeRect(tx,61,44,32),self,@selector(toStart:))];[bar addSubview:btn(@"◀◀",NSMakeRect(tx+46,61,49,32),self,@selector(back:))];
+    self.playButton=btn(@"▶ Riproduci",NSMakeRect(tx+97,61,113,32),self,@selector(toggle:));[bar addSubview:self.playButton];[bar addSubview:btn(@"■ Stop",NSMakeRect(tx+212,61,66,32),self,@selector(stop:))];[bar addSubview:btn(@"▶▶",NSMakeRect(tx+280,61,46,32),self,@selector(forward:))];
+    self.recordButton=btn(@"● REC",NSMakeRect(tx+328,61,68,32),self,@selector(recordVoice:));self.recordButton.contentTintColor=rgb(237,114,110);[bar addSubview:self.recordButton];
     self.counter=label(@"00:00 · 1.0 beat",NSMakeRect(tx+5,23,263,29),20,accent(),NSFontWeightMedium);self.counter.font=[NSFont monospacedDigitSystemFontOfSize:20 weight:NSFontWeightMedium];[bar addSubview:self.counter];
     self.tempo=label(@"120 BPM",NSMakeRect(tx+276,26,130,23),15,ink(),NSFontWeightSemibold);[bar addSubview:self.tempo];
     [bar addSubview:label(@"MASTER",NSMakeRect(tx+410,65,112,23),11,dim(),NSFontWeightSemibold)];self.master=[NSSlider sliderWithValue:.68 minValue:0 maxValue:1 target:self action:@selector(masterChanged:)];self.master.frame=NSMakeRect(tx+408,39,170,24);self.master.continuous=YES;[bar addSubview:self.master];
-    [bar addSubview:btn(@"+ Audio…",NSMakeRect(954,65,112,29),self,@selector(importAudio:))];self.recordButton=btn(@"● REC",NSMakeRect(1068,65,92,29),self,@selector(recordVoice:));[bar addSubview:self.recordButton];[bar addSubview:btn(@"Mix WAV…",NSMakeRect(954,31,112,29),self,@selector(exportMix:))];self.audioPositionButton=btn(@"Posizione…",NSMakeRect(1068,31,92,29),self,@selector(audioOffset:));[bar addSubview:self.audioPositionButton];[bar addSubview:btn(@"Mixer",NSMakeRect(1162,31,57,29),self,@selector(toggleMixer:))];
+    [bar addSubview:btn(@"+ Audio…",NSMakeRect(954,65,112,29),self,@selector(importAudio:))];[bar addSubview:btn(@"Mixer",NSMakeRect(1068,65,92,29),self,@selector(toggleMixer:))];[bar addSubview:btn(@"Mix WAV…",NSMakeRect(954,31,112,29),self,@selector(exportMix:))];self.audioPositionButton=btn(@"Posizione…",NSMakeRect(1068,31,92,29),self,@selector(audioOffset:));[bar addSubview:self.audioPositionButton];
     [bar addSubview:label(@"Tab / Spazio: play-pausa   ·   ← →: spostamento",NSMakeRect(tx+410,8,340,19),11,dim())];
     CGFloat leftW=242,rightW=318,bodyH=H-177;
     NSView *left=box(NSMakeRect(15,48,leftW,bodyH),panel());left.autoresizingMask=NSViewHeightSizable;[root addSubview:left];
     NSTextField *lt=label(@"Tracce",NSMakeRect(15,bodyH-39,205,27),17,ink(),NSFontWeightSemibold);lt.autoresizingMask=NSViewMinYMargin;[left addSubview:lt];
-    NSScrollView *list=[[NSScrollView alloc]initWithFrame:NSMakeRect(8,10,leftW-16,bodyH-59)];list.autoresizingMask=NSViewHeightSizable;list.hasVerticalScroller=YES;list.drawsBackground=NO;
-    self.table=[[TrackTable alloc]initWithFrame:list.bounds];self.table.rowHeight=140;self.table.intercellSpacing=NSMakeSize(0,5);self.table.backgroundColor=panel();self.table.headerView=nil;self.table.delegate=self;self.table.dataSource=self;self.table.target=self;self.table.doubleAction=@selector(openTrackEditor:);[self.table registerForDraggedTypes:@[@"it.ciapo.track-index"]];[self.table setDraggingSourceOperationMask:NSDragOperationMove forLocal:YES];self.table.usesAlternatingRowBackgroundColors=NO;NSTableColumn *col=[[NSTableColumn alloc]initWithIdentifier:@"track"];col.width=leftW-21;[self.table addTableColumn:col];list.documentView=self.table;[left addSubview:list];
+    NSScrollView *list=[[NSScrollView alloc]initWithFrame:NSMakeRect(8,10,leftW-16,bodyH-59)];list.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;list.hasVerticalScroller=YES;list.drawsBackground=NO;
+    self.table=[[TrackTable alloc]initWithFrame:list.bounds];self.table.rowHeight=140;self.table.intercellSpacing=NSMakeSize(0,5);self.table.backgroundColor=panel();self.table.headerView=nil;self.table.delegate=self;self.table.dataSource=self;self.table.target=self;self.table.doubleAction=@selector(openTrackEditor:);[self.table registerForDraggedTypes:@[@"it.ciapo.track-index"]];[self.table setDraggingSourceOperationMask:NSDragOperationMove forLocal:YES];self.table.usesAlternatingRowBackgroundColors=NO;NSTableColumn *col=[[NSTableColumn alloc]initWithIdentifier:@"track"];col.width=leftW-21;col.minWidth=215;col.resizingMask=NSTableColumnAutoresizingMask;[self.table addTableColumn:col];self.table.columnAutoresizingStyle=NSTableViewLastColumnOnlyAutoresizingStyle;list.documentView=self.table;[left addSubview:list];
     NSView *center=box(NSMakeRect(leftW+25,48,W-leftW-rightW-50,bodyH),panel());center.autoresizingMask=NSViewHeightSizable|NSViewWidthSizable;[root addSubview:center];
     self.trackTitle=label(@"Arrangiamento",NSMakeRect(13,bodyH-41,center.bounds.size.width-345,28),16,ink(),NSFontWeightSemibold);self.trackTitle.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;[center addSubview:self.trackTitle];
     NSSegmentedControl *mode=[NSSegmentedControl segmentedControlWithLabels:@[@"Arrangia",@"Piano roll",@"Score",@"Accordi + testo"] trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(canvasMode:)];mode.frame=NSMakeRect(center.bounds.size.width-331,bodyH-39,320,27);mode.selectedSegment=0;mode.autoresizingMask=NSViewMinXMargin|NSViewMinYMargin;[center addSubview:mode];self.modeControl=mode;
@@ -219,9 +221,9 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
     [self.leadTools addSubview:btn(@"Rileva accordi",NSMakeRect(132,32,126,27),self,@selector(analyzeChords:))];[self.leadTools addSubview:btn(@"◀",NSMakeRect(260,32,42,27),self,@selector(previousPage:))];[self.leadTools addSubview:btn(@"▶",NSMakeRect(303,32,42,27),self,@selector(nextPage:))];self.leadPageLabel=label(@"1 / 1",NSMakeRect(350,36,82,20),12,ink(),NSFontWeightMedium);[self.leadTools addSubview:self.leadPageLabel];
     [self.leadTools addSubview:btn(@"Testo…",NSMakeRect(0,0,85,27),self,@selector(editLyrics:))];self.voiceButton=btn(@"Riconosci voce…",NSMakeRect(87,0,110,27),self,@selector(transcribeVoice:));[self.leadTools addSubview:self.voiceButton];[self.leadTools addSubview:btn(@"PDF leggio…",NSMakeRect(199,0,112,27),self,@selector(exportNotationPDF:))];[self.leadTools addSubview:btn(@"Testo con tempi…",NSMakeRect(312,0,130,27),self,@selector(importTimedLyrics:))];
     NSView *right=box(NSMakeRect(W-rightW-15,48,rightW,bodyH),panel());right.autoresizingMask=NSViewMinXMargin|NSViewHeightSizable;[root addSubview:right];
-    self.inspectorTitle=label(@"Canale selezionato",NSMakeRect(13,bodyH-38,rightW-25,25),16,ink(),NSFontWeightSemibold);self.inspectorTitle.autoresizingMask=NSViewMinYMargin;[right addSubview:self.inspectorTitle];
-    NSSegmentedControl *tabs=[NSSegmentedControl segmentedControlWithLabels:@[@"Strumento / MIDI",@"Humanize"] trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(inspectorMode:)];tabs.frame=NSMakeRect(12,bodyH-72,rightW-24,29);tabs.selectedSegment=0;tabs.autoresizingMask=NSViewMinYMargin;[right addSubview:tabs];
-    NSScrollView *mixScroll=[[NSScrollView alloc]initWithFrame:NSMakeRect(9,8,rightW-18,bodyH-88)];mixScroll.autoresizingMask=NSViewHeightSizable;mixScroll.hasVerticalScroller=YES;mixScroll.drawsBackground=NO;[right addSubview:mixScroll];self.mixPanel=mixScroll;
+    self.inspectorTitle=label(@"Canale selezionato",NSMakeRect(13,bodyH-38,rightW-25,25),16,ink(),NSFontWeightSemibold);self.inspectorTitle.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;[right addSubview:self.inspectorTitle];
+    NSSegmentedControl *tabs=[NSSegmentedControl segmentedControlWithLabels:@[@"Strumento / MIDI",@"Humanize"] trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(inspectorMode:)];tabs.frame=NSMakeRect(12,bodyH-72,rightW-24,29);tabs.selectedSegment=0;tabs.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;[right addSubview:tabs];
+    NSScrollView *mixScroll=[[NSScrollView alloc]initWithFrame:NSMakeRect(9,8,rightW-18,bodyH-88)];mixScroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;mixScroll.hasVerticalScroller=YES;mixScroll.drawsBackground=NO;[right addSubview:mixScroll];self.mixPanel=mixScroll;
     NSView *mix=[[NSView alloc]initWithFrame:NSMakeRect(0,0,rightW-31,781)];mixScroll.documentView=mix;CGFloat y=754,ww=mix.bounds.size.width;
     [mix addSubview:label(@"STRUMENTO",NSMakeRect(5,y,205,18),10,dim(),NSFontWeightSemibold)];self.instrumentMenu=[[NSPopUpButton alloc]initWithFrame:NSMakeRect(3,y-29,ww-8,28) pullsDown:NO];self.instrumentMenu.target=self;self.instrumentMenu.action=@selector(selectInstrument:);[mix addSubview:self.instrumentMenu];self.instrumentButton=btn(@"Apri strumento",NSMakeRect(3,y-60,ww/2-5,28),self,@selector(openInstrument:));[mix addSubview:self.instrumentButton];[mix addSubview:btn(@"Riscansiona AU",NSMakeRect(ww/2,y-60,ww/2-4,28),self,@selector(scan:))];y-=91;
     [mix addSubview:label(@"MIDI",NSMakeRect(5,y,56,20),11,dim(),NSFontWeightSemibold)];self.channelMenu=[[NSPopUpButton alloc]initWithFrame:NSMakeRect(55,y-5,ww-60,28) pullsDown:NO];[self.channelMenu addItemWithTitle:@"Canale originale"];for(int i=1;i<=16;i++)[self.channelMenu addItemWithTitle:[NSString stringWithFormat:@"Canale %d",i]];self.channelMenu.target=self;self.channelMenu.action=@selector(channelChanged:);[mix addSubview:self.channelMenu];y-=35;
@@ -235,23 +237,70 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
     // Ensure the bottom of the inspector is reachable even on smaller displays.
     CGFloat shift=std::max<CGFloat>(0,44-y);if(shift>0){for(NSView*v in mix.subviews){NSRect f=v.frame;f.origin.y+=shift;v.frame=f;}NSRect f=mix.frame;f.size.height+=shift;mix.frame=f;}
     [mixScroll.contentView scrollToPoint:NSMakePoint(0,std::max(0.,mix.frame.size.height-mixScroll.contentSize.height))];[mixScroll reflectScrolledClipView:mixScroll.contentView];
-    NSScrollView *humScroll=[[NSScrollView alloc]initWithFrame:mixScroll.frame];humScroll.autoresizingMask=NSViewHeightSizable;humScroll.hasVerticalScroller=YES;humScroll.drawsBackground=NO;humScroll.hidden=YES;[right addSubview:humScroll];self.humanPanel=humScroll;
+    NSScrollView *humScroll=[[NSScrollView alloc]initWithFrame:mixScroll.frame];humScroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;humScroll.hasVerticalScroller=YES;humScroll.drawsBackground=NO;humScroll.hidden=YES;[right addSubview:humScroll];self.humanPanel=humScroll;
     NSView *hum=[[NSView alloc]initWithFrame:NSMakeRect(0,0,ww,425)];humScroll.documentView=hum;CGFloat hy=393;
     [hum addSubview:label(@"Interpretazione MIDI",NSMakeRect(5,hy,ww-10,24),17,ink(),NSFontWeightSemibold)];hy-=39;
     self.timing=[self slider:hum title:@"Timing" y:hy min:0 max:35 value:10 tag:11];hy-=59;self.velocity=[self slider:hum title:@"Dinamica" y:hy min:0 max:20 value:5 tag:12];hy-=59;self.duration=[self slider:hum title:@"Durata" y:hy min:0 max:20 value:4 tag:13];hy-=57;
     self.protect=[NSButton checkboxWithTitle:@"Proteggi note basse (< C2)" target:nil action:NULL];self.protect.frame=NSMakeRect(5,hy,ww-8,24);self.protect.state=NSControlStateValueOn;[hum addSubview:self.protect];hy-=34;
     for(int i=0;i<3;i++){NSButton *b=btn(@[@"Piano",@"Archi",@"Preciso"][i],NSMakeRect(3+i*(ww/3),hy,ww/3-3,28),self,@selector(preset:));b.tag=i;[hum addSubview:b];}hy-=37;
     self.applyAll=btn(@"Applica a tutte le tracce",NSMakeRect(4,hy,ww-9,30),self,@selector(humanize:));[hum addSubview:self.applyAll];hy-=33;self.applyTrack=btn(@"Applica alla traccia selezionata",NSMakeRect(4,hy,ww-9,30),self,@selector(humanize:));self.applyTrack.tag=1;[hum addSubview:self.applyTrack];self.resetButton=btn(@"Ripristina note originali",NSMakeRect(4,hy-34,ww-9,30),self,@selector(resetMidi:));[hum addSubview:self.resetButton];
+    for(NSView*document in @[mix,hum]){
+        CGFloat dw=document.bounds.size.width;
+        for(NSView*v in document.subviews){
+            NSRect f=v.frame;
+            if(v.autoresizingMask!=NSViewNotSizable)continue;
+            if(f.origin.x>=dw*.45&&f.size.width<dw*.4)v.autoresizingMask=NSViewMinXMargin;
+            else if(f.size.width>=dw*.55||v==self.channelMenu)v.autoresizingMask=NSViewWidthSizable;
+            else if([v isKindOfClass:[NSButton class]]&&f.size.width>=dw*.29&&f.origin.x>2)v.autoresizingMask=NSViewWidthSizable|NSViewMinXMargin|NSViewMaxXMargin;
+        }
+        document.autoresizingMask=NSViewWidthSizable;
+    }
+    NSSplitView*split=[[NSSplitView alloc]initWithFrame:NSMakeRect(15,48,W-30,bodyH)];split.vertical=YES;split.dividerStyle=NSSplitViewDividerStyleThick;split.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+    CGFloat d=split.dividerThickness;
+    [left removeFromSuperview];[center removeFromSuperview];[right removeFromSuperview];
+    left.frame=NSMakeRect(0,0,leftW,bodyH);center.frame=NSMakeRect(leftW+d,0,W-30-leftW-rightW-2*d,bodyH);right.frame=NSMakeRect(W-30-rightW,0,rightW,bodyH);
+    [split addSubview:left];[split addSubview:center];[split addSubview:right];self.workspaceSplit=split;split.delegate=self;[root addSubview:split];[split adjustSubviews];split.autosaveName=@"CiapoWorkspaceWidths";[self splitViewDidResizeSubviews:[NSNotification notificationWithName:NSSplitViewDidResizeSubviewsNotification object:split]];
     self.status=label(@"Pronto · Apri uno o più file MIDI",NSMakeRect(18,9,W-35,27),12,dim());self.status.autoresizingMask=NSViewWidthSizable;[root addSubview:self.status];
     [self configureMenu];[self.window center];[self.window makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];[self scan:nil];[self syncInspector];[self updateValueLabels];
     self.eventMonitor=[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent*(NSEvent*e){return [ws keyEvent:e];}];
     self.timer=[NSTimer scheduledTimerWithTimeInterval:.06 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
 }
-- (NSSlider*)slider:(NSView*)v title:(NSString*)t y:(CGFloat)y min:(double)mi max:(double)ma value:(double)value tag:(NSInteger)tag{
-    CGFloat w=v.bounds.size.width;[v addSubview:label(t,NSMakeRect(5,y,w-100,20),12,ink(),NSFontWeightMedium)];NSTextField *val=label(@"",NSMakeRect(w-96,y,90,20),12,accent(),NSFontWeightMedium);val.alignment=NSTextAlignmentRight;self.values[@(tag)]=val;[v addSubview:val];
-    NSSlider*s=[NSSlider sliderWithValue:value minValue:mi maxValue:ma target:self action:@selector(sliderChanged:)];s.continuous=YES;s.tag=tag;s.frame=NSMakeRect(4,y-22,w-8,20);[v addSubview:s];return s;
+// Keep all three workspace panes usable while letting either divider move freely.
+- (CGFloat)splitView:(NSSplitView*)split constrainMinCoordinate:(CGFloat)proposed ofSubviewAt:(NSInteger)divider{
+    if(split!=self.workspaceSplit||split.subviews.count!=3)return proposed;
+    return divider==0?236:NSMaxX(split.subviews[0].frame)+split.dividerThickness+610;
 }
-- (void)configureMenu{NSMenu*bar=[NSMenu new];NSMenuItem*app=[NSMenuItem new];[bar addItem:app];app.submenu=[NSMenu new];[app.submenu addItemWithTitle:@"Esci da Ciapò Studio" action:@selector(terminate:) keyEquivalent:@"q"];NSMenuItem*f=[NSMenuItem new];[bar addItem:f];f.submenu=[[NSMenu alloc]initWithTitle:@"File"];for(NSArray*a in @[@[@"Nuovo progetto…",@"newProject:",@"n"],@[@"Apri progetto…",@"openProject:",@"o"],@[@"Salva progetto",@"saveProject:",@"s"],@[@"Salva progetto con nome…",@"saveProjectAs:",@"S"],@[@"Apri MIDI…",@"openMidi:",@""],@[@"Aggiungi MIDI…",@"addMidi:",@"i"],@[@"Nuova traccia MIDI…",@"addEmptyTrack:",@""],@[@"Importa audio…",@"importAudio:",@"a"],@[@"Registra voce / termina",@"recordVoice:",@"r"],@[@"Esporta mix WAV…",@"exportMix:",@"b"],@[@"Esporta tutte le tracce…",@"exportAll:",@"e"],@[@"Esporta traccia selezionata…",@"exportSelected:",@""]]){NSMenuItem*it=[f.submenu addItemWithTitle:a[0] action:NSSelectorFromString(a[1]) keyEquivalent:a[2]];it.target=self;}NSMenuItem*ed=[NSMenuItem new];[bar addItem:ed];ed.submenu=[[NSMenu alloc]initWithTitle:@"Modifica"];for(NSArray*a in @[@[@"Annulla modifica",@"undoEdit:",@"z"],@[@"Taglia regione",@"cutRegion:",@"x"],@[@"Copia regione",@"copyRegion:",@"c"],@[@"Incolla regione",@"pasteRegion:",@"v"],@[@"Dividi regione",@"splitRegion:",@"t"],@[@"Duplica regione",@"duplicateRegion:",@"d"],@[@"Aggiungi nota…",@"addScoreNote:",@""],@[@"Trasponi…",@"transposeDialog:",@""],@[@"Importa testo sincronizzato…",@"importTimedLyrics:",@""],@[@"Posizione audio…",@"audioOffset:",@""],@[@"Rimuovi traccia audio…",@"removeAudio:",@""]]){NSMenuItem*it=[ed.submenu addItemWithTitle:a[0] action:NSSelectorFromString(a[1]) keyEquivalent:a[2]];it.target=self;}NSMenuItem*vw=[NSMenuItem new];[bar addItem:vw];vw.submenu=[[NSMenu alloc]initWithTitle:@"Vista"];NSMenuItem*mx=[vw.submenu addItemWithTitle:@"Mostra/Nascondi Mixer" action:@selector(toggleMixer:) keyEquivalent:@"m"];mx.target=self;NSMenuItem*er=[vw.submenu addItemWithTitle:@"Apri editor traccia" action:@selector(openTrackEditor:) keyEquivalent:@""];er.target=self;NSApp.mainMenu=bar;}
+- (CGFloat)splitView:(NSSplitView*)split constrainMaxCoordinate:(CGFloat)proposed ofSubviewAt:(NSInteger)divider{
+    if(split!=self.workspaceSplit||split.subviews.count!=3)return proposed;
+    return divider==0?NSMinX(split.subviews[2].frame)-split.dividerThickness-610:NSWidth(split.bounds)-split.dividerThickness-285;
+}
+- (void)layoutWorkspaceLeft:(CGFloat)left right:(CGFloat)right{
+    NSSplitView*split=self.workspaceSplit;if(split.subviews.count!=3)return;
+    CGFloat d=split.dividerThickness,H=NSHeight(split.bounds),available=NSWidth(split.bounds)-d*2;
+    left=std::clamp<CGFloat>(left,236,std::max<CGFloat>(236,available-610-285));
+    right=std::clamp<CGFloat>(right,285,std::max<CGFloat>(285,available-left-610));
+    CGFloat center=std::max<CGFloat>(1,available-left-right);
+    split.subviews[0].frame=NSMakeRect(0,0,left,H);split.subviews[1].frame=NSMakeRect(left+d,0,center,H);split.subviews[2].frame=NSMakeRect(left+d+center+d,0,right,H);[split setNeedsDisplay:YES];
+}
+- (void)splitView:(NSSplitView*)split resizeSubviewsWithOldSize:(NSSize)old{
+    (void)old;if(split!=self.workspaceSplit||split.subviews.count!=3)return;
+    [self layoutWorkspaceLeft:NSWidth(split.subviews[0].frame) right:NSWidth(split.subviews[2].frame)];
+}
+- (void)splitViewDidResizeSubviews:(NSNotification*)note{
+    if(note.object!=self.workspaceSplit)return;
+    NSScrollView*list=self.table.enclosingScrollView;
+    if(list){CGFloat w=std::max<CGFloat>(215,list.contentSize.width);self.table.tableColumns.firstObject.width=w;}
+    for(NSView*v in @[self.mixPanel,self.humanPanel]){NSScrollView*scroll=(NSScrollView*)v;NSView*doc=scroll.documentView;if(doc){CGFloat oldTop=MAX(0,NSHeight(doc.frame)-NSMaxY(scroll.contentView.bounds));[doc setFrameSize:NSMakeSize(MAX(254,scroll.contentSize.width),NSHeight(doc.frame))];[scroll.contentView scrollToPoint:NSMakePoint(0,MAX(0,NSHeight(doc.frame)-scroll.contentSize.height-oldTop))];[scroll reflectScrolledClipView:scroll.contentView];}}
+    [self.mainCanvas resizeRows];
+}
+- (void)resetWorkspaceWidths:(id)sender{
+    (void)sender;[self layoutWorkspaceLeft:242 right:318];[self splitViewDidResizeSubviews:[NSNotification notificationWithName:NSSplitViewDidResizeSubviewsNotification object:self.workspaceSplit]];
+}
+- (NSSlider*)slider:(NSView*)v title:(NSString*)t y:(CGFloat)y min:(double)mi max:(double)ma value:(double)value tag:(NSInteger)tag{
+    CGFloat w=v.bounds.size.width;NSTextField*caption=label(t,NSMakeRect(5,y,w-100,20),12,ink(),NSFontWeightMedium);caption.autoresizingMask=NSViewWidthSizable;[v addSubview:caption];NSTextField *val=label(@"",NSMakeRect(w-96,y,90,20),12,accent(),NSFontWeightMedium);val.alignment=NSTextAlignmentRight;val.autoresizingMask=NSViewMinXMargin;self.values[@(tag)]=val;[v addSubview:val];
+    NSSlider*s=[NSSlider sliderWithValue:value minValue:mi maxValue:ma target:self action:@selector(sliderChanged:)];s.continuous=YES;s.tag=tag;s.frame=NSMakeRect(4,y-22,w-8,20);s.autoresizingMask=NSViewWidthSizable;[v addSubview:s];return s;
+}
+- (void)configureMenu{NSMenu*bar=[NSMenu new];NSMenuItem*app=[NSMenuItem new];[bar addItem:app];app.submenu=[NSMenu new];[app.submenu addItemWithTitle:@"Esci da Ciapò Studio" action:@selector(terminate:) keyEquivalent:@"q"];NSMenuItem*f=[NSMenuItem new];[bar addItem:f];f.submenu=[[NSMenu alloc]initWithTitle:@"File"];for(NSArray*a in @[@[@"Nuovo progetto…",@"newProject:",@"n"],@[@"Apri progetto…",@"openProject:",@"o"],@[@"Salva progetto",@"saveProject:",@"s"],@[@"Salva progetto con nome…",@"saveProjectAs:",@"S"],@[@"Apri MIDI…",@"openMidi:",@""],@[@"Aggiungi MIDI…",@"addMidi:",@"i"],@[@"Nuova traccia MIDI…",@"addEmptyTrack:",@""],@[@"Importa audio…",@"importAudio:",@"a"],@[@"Registra voce / termina",@"recordVoice:",@"r"],@[@"Esporta mix WAV…",@"exportMix:",@"b"],@[@"Esporta tutte le tracce…",@"exportAll:",@"e"],@[@"Esporta traccia selezionata…",@"exportSelected:",@""]]){NSMenuItem*it=[f.submenu addItemWithTitle:a[0] action:NSSelectorFromString(a[1]) keyEquivalent:a[2]];it.target=self;}NSMenuItem*ed=[NSMenuItem new];[bar addItem:ed];ed.submenu=[[NSMenu alloc]initWithTitle:@"Modifica"];for(NSArray*a in @[@[@"Annulla modifica",@"undoEdit:",@"z"],@[@"Taglia regione",@"cutRegion:",@"x"],@[@"Copia regione",@"copyRegion:",@"c"],@[@"Incolla regione",@"pasteRegion:",@"v"],@[@"Dividi regione",@"splitRegion:",@"t"],@[@"Duplica regione",@"duplicateRegion:",@"d"],@[@"Aggiungi nota…",@"addScoreNote:",@""],@[@"Trasponi…",@"transposeDialog:",@""],@[@"Importa testo sincronizzato…",@"importTimedLyrics:",@""],@[@"Posizione audio…",@"audioOffset:",@""],@[@"Rimuovi traccia audio…",@"removeAudio:",@""]]){NSMenuItem*it=[ed.submenu addItemWithTitle:a[0] action:NSSelectorFromString(a[1]) keyEquivalent:a[2]];it.target=self;}NSMenuItem*vw=[NSMenuItem new];[bar addItem:vw];vw.submenu=[[NSMenu alloc]initWithTitle:@"Vista"];NSMenuItem*mx=[vw.submenu addItemWithTitle:@"Mostra/Nascondi Mixer" action:@selector(toggleMixer:) keyEquivalent:@"m"];mx.target=self;NSMenuItem*er=[vw.submenu addItemWithTitle:@"Apri editor traccia" action:@selector(openTrackEditor:) keyEquivalent:@""];er.target=self;NSMenuItem*layout=[vw.submenu addItemWithTitle:@"Ripristina larghezze pannelli" action:@selector(resetWorkspaceWidths:) keyEquivalent:@""];layout.target=self;NSApp.mainMenu=bar;}
 - (NSEvent*)keyEvent:(NSEvent*)e{if((e.window!=self.window&&e.window!=self.editorWindow&&e.window!=self.mixerWindow&&(![self.pluginWindows.allValues containsObject:e.window]||(e.keyCode!=48&&e.keyCode!=49)))||!loaded||busy||(e.modifierFlags&(NSEventModifierFlagCommand|NSEventModifierFlagControl|NSEventModifierFlagOption)))return e;NSResponder*r=e.window.firstResponder;if([r isKindOfClass:[NSTextView class]]&&[(NSTextView*)r isFieldEditor])return e;
     if((e.keyCode==51||e.keyCode==117)&&viewMode<2&&[self.canvas hasRange]){[self deleteRegion:nil];return nil;}if(e.keyCode==48||e.keyCode==49){if(!e.isARepeat)[self toggle:nil];return nil;}if(e.keyCode==123){[self seek:cursor-4 resume:YES];return nil;}if(e.keyCode==124){[self seek:cursor+4 resume:YES];return nil;}if(e.keyCode==115){[self toStart:nil];return nil;}if(e.keyCode==119){[self seek:(double)working.end()/working.ppq resume:NO];return nil;}return e;}
 - (void)message:(NSString*)s{self.status.stringValue=s?:@"Errore sconosciuto";}
@@ -290,6 +339,11 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
     NSButton*fx=btn([NSString stringWithFormat:@"FX %lu  ＋",(unsigned long)(s.fx.count+(s.insert?1:0)+(s.eqOn?1:0)+(s.compOn?1:0))],NSMakeRect(108,28,102,24),self,@selector(rowFX:));fx.tag=i;fx.identifier=@"fxButton";[cell addSubview:fx];
     NSMutableArray*names=[NSMutableArray array];if(s.eqOn)[names addObject:@"EQ"];if(s.compOn)[names addObject:@"Comp"];if(s.insert)[names addObject:s.insert.name?:@"AU"];for(AVAudioUnit*u in s.fx)[names addObject:u.name?:@"AU"];
     [cell addSubview:label(names.count?[names componentsJoinedByString:@" → "]:@"Nessun effetto",NSMakeRect(13,6,194,18),10,dim())];
+    for(NSView*child in cell.subviews){
+        if(child==rename||child==gv||child==pv)child.autoresizingMask=NSViewMinXMargin;
+        else if(child==g||child==pan||child==fx||([child isKindOfClass:[NSTextField class]]&&child.frame.size.width>=150))child.autoresizingMask=NSViewWidthSizable;
+    }
+    cell.autoresizingMask=NSViewWidthSizable;[cell setFrameSize:NSMakeSize(std::max<CGFloat>(215,column.width),140)];
     for(NSControl*c in @[g,pan,m,so,fx,rename])c.enabled=s&&!busy;return cell;
 }
 - (void)tableViewSelectionDidChange:(NSNotification*)n{(void)n;NSInteger r=self.table.selectedRow;if(r<0||r>=(NSInteger)visibleTracks.size())return;lastSelectedTrack=visibleTracks[r];[self syncInspector];}
@@ -460,6 +514,12 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
 // Exercise real shared project state, selection, optional workspace panels and save.
 - (int)workspaceRegression:(const char*)file{
     [self applicationDidFinishLaunching:nil];NSData*d=[NSData dataWithContentsOfFile:[NSString stringWithUTF8String:file]];if(!d.length)return 3;
+    NSSplitView*split=self.workspaceSplit;if(split.subviews.count!=3)return 13;
+    [self resetWorkspaceWidths:nil];CGFloat initial=NSWidth(split.subviews[0].frame);
+    [split setPosition:initial+45 ofDividerAtIndex:0];if(NSWidth(split.subviews[0].frame)<initial+20||NSWidth(split.subviews[1].frame)<609)return 14;
+    [self resetWorkspaceWidths:nil];CGFloat oldRight=NSWidth(split.subviews[2].frame);[split setPosition:NSMinX(split.subviews[2].frame)-split.dividerThickness-45 ofDividerAtIndex:1];
+    if(NSWidth(split.subviews[2].frame)<oldRight+20||NSWidth(split.subviews[1].frame)<609)return 15;
+    [self resetWorkspaceWidths:nil];fprintf(stdout,"Workspace: both horizontal dividers resize panes with usable content widths.\n");
     auto bytes=(const uint8_t*)d.bytes;working=read(Bytes(bytes,bytes+d.length));original=working;loaded=YES;self.sourceURL=[NSURL fileURLWithPath:[NSString stringWithUTF8String:file]];[self refreshTracks:-1];[self ensureStrips];[self rebuildGraph];if(!sequenceValid||visibleTracks.size()<2)return 4;
     NSInteger i=visibleTracks.front();[self reorderTrack:i insertion:visibleTracks.size()];if(visibleTracks.back()!=(size_t)i||[self selectedTrack]!=i)return 5;
     [self rebuildSequence];auto sorted=visibleTracks;std::sort(sorted.begin(),sorted.end());NSInteger offset=self.sequence.tracks.count==sorted.size()+1?1:0;for(size_t j=0;j<sorted.size();j++)if(self.strips[@(sorted[j])].instrument&&self.sequence.tracks[j+offset].destinationAudioUnit!=self.strips[@(sorted[j])].instrument)return 6;
