@@ -116,6 +116,37 @@ inline Bytes write(const Midi &m,bool forPlayback=false){
         vlq(t,end-last);t.insert(t.end(),{0xff,0x2f,0});be(b,0x4d54726b,4);be(b,(uint32_t)t.size(),4);b.insert(b.end(),t.begin(),t.end());
     }return b;
 }
+// Keep a single conductor track and a stable one-to-one mapping between
+// each musical MIDI track and its own AVAudioUnit destination.
+inline bool conductorEvent(const Event&e){return e.status==0xff&&(e.type==0x51||e.type==0x58||e.type==0x59);}
+inline Midi sequencerMidi(const Midi&m, int selected=-1){
+    Midi out;out.format=1;out.ppq=m.ppq;Track conductor;
+    for(const auto&tr:m.tracks)for(const auto&e:tr.events)if(conductorEvent(e))conductor.events.push_back(e);
+    if(conductor.events.empty())conductor.events.push_back({0,0xff,0x51,{7,161,32}});
+    out.tracks.push_back(conductor);
+    for(size_t i=0;i<m.tracks.size();i++){
+        if((selected>=0&&(int)i!=selected)||!m.tracks[i].musical())continue;
+        Track t=m.tracks[i];t.muted=false;
+        t.events.erase(std::remove_if(t.events.begin(),t.events.end(),conductorEvent),t.events.end());
+        out.tracks.push_back(std::move(t));
+    }
+    return out;
+}
+inline size_t appendMidi(Midi&dst,const Midi&src,const std::string&fallback){
+    size_t added=0;
+    for(auto &source:src.tracks){
+        if(!source.musical())continue;
+        Track t=source;auto notes=t.notes();
+        for(auto&e:t.events)e.tick=std::llround((long double)e.tick*dst.ppq/src.ppq);
+        for(auto&n:notes)if(t.events[n.off].tick<=t.events[n.on].tick)t.events[n.off].tick=t.events[n.on].tick+1;
+        t.events.erase(std::remove_if(t.events.begin(),t.events.end(),conductorEvent),t.events.end());
+        if(t.name().empty()){auto name=fallback+(added?" "+std::to_string(added+1):"");t.events.insert(t.events.begin(),Event{0,0xff,3,Bytes(name.begin(),name.end())});}
+        std::stable_sort(t.events.begin(),t.events.end(),[](auto&a,auto&b){return a.tick<b.tick;});
+        dst.tracks.push_back(std::move(t));++added;
+    }
+    if(added)dst.format=1;
+    return added;
+}
 struct Humanize {double timingMs=10, velocity=5, lengthPct=4; int protectBelow=36; unsigned seed=42;};
 inline Midi humanize(const Midi &src,Humanize opt){
     Midi out=src;std::mt19937 rng(opt.seed);std::uniform_real_distribution<double> dist(-1,1);auto rnd=[&](){return dist(rng);};

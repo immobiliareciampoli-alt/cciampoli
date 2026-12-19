@@ -18,6 +18,12 @@ int main(){
     Bytes f={0x4d,0x54,0x68,0x64,0,0,0,6,0,0,0,1,1,0xe0,0x4d,0x54,0x72,0x6b,0,0,0,15,0,0x90,60,80,0,64,90,0x81,0x70,60,0,0,64,0,0,0xff,0x2f,0};
     f[21]=18;auto f0=read(f);assert(f0.format==0&&f0.tracks[0].notes().size()==2);
     bool invalid=false;try{read(Bytes{1,2});}catch(...){invalid=true;}assert(invalid);
+    auto seq=sequencerMidi(r);assert(seq.tracks.size()==3&&seq.tracks[0].notes().empty());
+    assert(seq.tracks[1].notes().size()==4&&seq.tracks[2].notes().size()==1);
+    auto single=read(write(sequencerMidi(r,2)));assert(single.tracks.size()==2&&single.tracks[1].notes().size()==1&&single.tempos()==r.tempos());
+    Midi imported=r;imported.ppq=960;auto merged=r;auto count=appendMidi(merged,imported,"Imported");
+    assert(count==2&&merged.tracks.size()==5&&merged.ppq==r.ppq&&merged.tempos()==r.tempos());
+    assert(merged.tracks[4].notes()[0].start==240);
     std::cout<<"MIDI roundtrip, running status, tempo, note pairing, deterministic humanize, keyswitch, channel routing and mute checks passed.\n";
     if (std::getenv("CIAPO_WRITE_DEMO")) {std::ofstream o("Demo.mid",std::ios::binary);o.write((char*)raw.data(),raw.size());}
 }

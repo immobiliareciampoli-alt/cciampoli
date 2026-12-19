@@ -1,87 +1,62 @@
-CIAPÒ STUDIO  /  0.1
-Prototipo nativo per macOS · Composizione MIDI e Kontakt
+CIAPÒ STUDIO / 0.2
+Ambiente di composizione MIDI nativo per macOS · Prototipo sperimentale
 
-PER CAMILLO
+INSTALLAZIONE
+1. Apri Ciapo_Studio_0.2_Mac.dmg.
+2. Trascina Ciapo Studio.app in Applicazioni.
+3. Espelli l'immagine disco e avvia l'app. Puoi sostituire la 0.1 (non modifica i tuoi MIDI).
+Supporta macOS 12+ su Intel e Apple Silicon. Il pacchetto è firmato localmente,
+non notarizzato da Apple: macOS può richiedere un'autorizzazione di sicurezza.
 
-Questa prima versione è un ambiente di ascolto, instradamento e umanizzazione
-MIDI. Non è un servizio online: il codice gira localmente sul tuo Mac.
+TRASPORTO
+- Tab o barra spaziatrice: riproduzione / pausa. La pausa mantiene la posizione.
+- Freccia sinistra/destra: indietro/avanti di 4 beat, anche durante l'ascolto.
+- Home / |◀: torna all'inizio. End: vai alla fine.
+- Stop: interrompe la riproduzione e torna all'inizio.
+- Click sulla griglia o sulla timeline: sposta il cursore.
+- Arrangiamento: panoramica delle tracce; Piano roll: note della traccia selezionata.
 
-INSTALLAZIONE CON DMG
-1. Apri Ciapo_Studio_0.1_Mac.dmg.
-2. Trascina Ciapo Studio.app nella cartella Applicazioni.
-3. Espelli l'immagine disco e avvia l'app dalla cartella Applicazioni.
+IMPORTAZIONE / ESPORTAZIONE
+- Apri MIDI: apre un nuovo brano. Si possono selezionare più file.
+- + Aggiungi: importa ulteriori MIDI senza sostituire quelli presenti.
+  I file aggiunti si allineano a beat 1, con il tempo del primo file/progetto.
+  Le risoluzioni PPQ differenti sono convertite alla risoluzione del progetto.
+  File con mappe di tempo diverse potrebbero suonare con durata diversa.
+- Per esportare una sola parte, selezionala e scegli Esporta MIDI > Traccia selezionata.
+  Esporta tutte le tracce per ottenere il brano intero.
+- Il MIDI non contiene audio né impostazioni di mixer/plugin. I file originali
+  non sono sovrascritti. Max 32 tracce musicali, SMF 0/1 con divisione PPQ.
 
-Questa edizione è compilata per Intel e Apple Silicon, macOS 12+.
-Non serve Xcode né Terminale. È un prototipo con firma ad hoc, non
-notarizzato da Apple: macOS può richiedere una conferma di sicurezza.
-Kontakt deve essere installato e compatibile con il Mac in uso.
+MIXER / FX
+Ogni traccia ha una sua istanza di strumento AU, EQ a tre bande, compressore Apple,
+uno slot effetto Audio Unit esterno e mixer dedicato con volume e pan stereo.
+- Seleziona una traccia a sinistra. Nel Mixer/FX scegli lo strumento (Kontakt, ecc.).
+  Per impostazione iniziale viene usato DLS MusicDevice Apple, se disponibile.
+- Apri strumento per scegliere una patch all'interno di Kontakt.
+- Volume (dB), Pan (L/R), Mute e Solo indipendenti; Master in alto.
+- Insert effetto AU: seleziona un effetto registrato da macOS, aprilo e modificalo,
+  oppure seleziona Nessun effetto. Puoi escluderlo tramite il checkbox Insert.
+  Il caricamento dipende dalla compatibilità e dall'architettura dell'Audio Unit.
+- Equalizzatore: bassi a 110 Hz, medi a 1 kHz, alti a 8 kHz, +/-12 dB.
+- Compressore: attiva checkbox; soglia, headroom, make-up, attacco e rilascio.
+  Il compressore è inizialmente disattivato. L'headroom è il parametro nativo
+  del processore dinamico Apple, non un controllo ratio classico.
+- Scansiona AU per rilevare gli strumenti e gli effetti installati.
+  Il formato VST3 diretto non è ancora supportato. Usa la versione AU dei tuoi
+  plugin ove disponibile. Le librerie e i plugin non sono inclusi.
 
-PROVA KONTAKT
-- Apri Demo.mid, oppure un tuo file .mid / .midi.
-- Dal menu strumenti in alto scegli Kontakt. Deve essere installato come
-  Audio Unit tramite Native Access (non soltanto come VST3).
-- Apri strumento: appare la finestra del plugin se espone una GUI AU compatibile.
-- Carica un suono nel rack Kontakt. Per Demo.mid, imposta un piano sul canale
-  MIDI 1 e, facoltativamente, un suono d'archi sul canale 2.
-- Premi Riproduci. Puoi provare anche un altro strumento AU compatibile.
-- Se un MIDI ha più tracce sul canale 1, seleziona ciascuna traccia a sinistra
-  e assegnale un diverso canale, quindi assegna lo stesso canale in Kontakt.
-- Puoi escludere tracce dall'ascolto senza eliminarle dal file.
-- Se Kontakt manca dal menu, verifica che sia installato in formato AU,
-  che funzioni nella tua DAW abituale e che l'architettura sia compatibile,
-  quindi premi Riscansiona AU.
+HUMANIZE
+Timing, dinamica e durata regolabili. Piano, Archi e Preciso sono preset.
+Applica alla traccia corrente o a tutte; ogni applicazione riparte dall'originale
+e conserva il mix. Il tasto Ripristina riporta le note originali. La protezione
+sotto C2 è utile per keyswitch, ma non riconosce le articolazioni proprietarie.
+Rimangono i dati CC, i cambi di tempo e le altezze.
 
-UMANIZZAZIONE
-- Piano: timing ±12 ms, velocity ±7, durata ±5%.
-- Archi: timing ±16 ms, velocity ±4, durata ±8%.
-- Preciso: timing ±5 ms, velocity ±3, durata ±2%.
-- Regola ogni valore a piacere. Timing e durata seguono i tick del file e
-  i suoi cambi di tempo. Le note dello stesso accordo vengono spostate
-  soprattutto insieme, con un piccolo scostamento individuale.
-- Proteggi note basse mantiene intatti i note-on e le durate sotto C2:
-  utile per molte librerie orchestrali che impiegano keyswitch bassi.
-  ATTENZIONE: non tutti i keyswitch si trovano sotto C2. Il modello non
-  riconosce automaticamente le articolazioni specifiche di ciascuna libreria.
-  Varia separatamente le tracce e disattiva la protezione se vuoi trattare
-  anche il registro basso del pianoforte.
-- Applica al brano o alla traccia selezionata. Ogni applicazione parte
-  dalle note originali, per non accumulare errori. Ripristina per confronto.
-- Le curve CC e il pedale non vengono umanizzati; i dati originali sono
-  conservati, così come i cambi di tempo, le altezze e i metadati.
-  Il nuovo canale, se assegnato, si applica ai messaggi di canale della traccia.
-- Esporta con un nuovo nome. Il file originale resta invariato; il mute
-  influisce sull'ascolto, non sull'esportazione.
-
-STATO DEL PROGETTO
-Implementato: lettura/scrittura MIDI SMF 0/1 con PPQ, protezione del file
-originale, piano roll di visualizzazione, selezione traccia, routing tra
-16 canali verso un'unica istanza AU multitimbrica, mute, riproduzione,
-seek, master volume, rilevamento Audio Units, apertura editor AUv2/AUv3,
-umanizzazione deterministica con impostazioni per traccia o globali.
-Limitazioni: il supporto diretto VST3 non è ancora implementato; non ci
-sono più istanze contemporaneamente, salvataggio dello stato di Kontakt,
-edit manuale delle note, audio recording, bounce audio, export stems o
-registrazione da tastiera in questa release. Non supporta MIDI formato 2
-o divisione SMPTE. La griglia mostra beat, non i cambi di metro.
-Uno strumento AU rimane necessario per generare audio. Kontakt e le sue
-librerie non sono inclusi e devono essere già installati/licenziati.
-
-VERIFICA
-Il core C++ viene testato su Linux e macOS: roundtrip MIDI, running status,
-tempo, note pairing, humanize, keyswitch, routing e mute.
-La procedura di build verifica la firma locale, le architetture Intel e
-Apple Silicon e l'integrità del DMG. L'esecuzione di Kontakt deve essere
-provata sul tuo Mac con i tuoi plugin. Apple non ha notarizzato il pacchetto.
-
-STRUTTURA
-AVVIA.command       Script di sviluppo per build locale
-Demo.mid            Piccola demo originale a due parti
-Info.plist          Metadati dell'applicazione
-src/Main.mm         GUI nativa, player Core Audio e host AU
-src/Midi.hpp        Parser, esportatore e motore di umanizzazione
-tests/test_midi.cpp Test automatici del core
-
-Documentazione tecnica di riferimento
-https://developer.apple.com/documentation/avfaudio/avaudiosequencer
-https://developer.apple.com/documentation/audiotoolbox/hosting-audio-unit-extensions-using-the-auv2-api
-https://docs.native-instruments.com/ni-tech-manuals/kontakt-manual/en/installation-and-setup
+LIMITAZIONI E VERIFICHE
+Versione 0.2: il programma è un prototipo, non una DAW completa. Non dispone ancora
+di salvataggio/riapertura dello stato del progetto e dei plugin, di editing manuale
+delle note, di registrazione audio/MIDI live o di export audio/stem; ogni traccia
+ha un solo insert esterno. Il piano roll è visuale. La panoramica usa beat musicali.
+I test automatizzati verificano il core MIDI, l'associazione delle tracce e il
+grafo audio con strumenti Apple, oltre a firma ad hoc, architetture e DMG.
+Il funzionamento dei plugin di terze parti e della GUI va verificato sul tuo Mac.
