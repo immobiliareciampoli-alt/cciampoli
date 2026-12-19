@@ -1,8 +1,8 @@
-CIAPÒ STUDIO / 0.5
+CIAPÒ STUDIO / 0.6
 Ambiente di composizione MIDI nativo per macOS · Prototipo sperimentale
 
 INSTALLAZIONE
-1. Apri Ciapo_Studio_0.5_Mac.dmg.
+1. Apri Ciapo_Studio_0.6_Mac.dmg.
 2. Trascina Ciapo Studio.app in Applicazioni.
 3. Espelli l'immagine disco e avvia l'app. Puoi sostituire la versione precedente (non modifica i tuoi MIDI).
 Supporta macOS 12+ su Intel e Apple Silicon. Il pacchetto è firmato localmente,
@@ -138,3 +138,28 @@ NOVITÀ 0.5 · AUDIO EDITION
   L'allineamento automatico preciso del cantato non è ancora implementato.
   Puoi importare LRC/SRT con offset; il testo viene associato alle battute.
 • Supporto AU, non VST3 diretto. Nessun time-stretch, punch-in o monitoraggio.
+
+NOVITÀ 0.6 · ARRANGEMENT & SCORE EDITION
+• Tasto destro sulla lista tracce: aggiungi MIDI/audio, registra, rinomina,
+  mute/solo, scegli un AU strumento/effetto e apri il suo editor, regola
+  l'altezza o rimuovi la traccia.
+• Arrangia: trascina dal bordo inferiore per alzare/abbassare una singola
+  traccia. Pulsanti ↕ +/− per ridimensionare quella selezionata. Zoom
+  orizzontale con +/−, Adatta, pinch o Option+rotella; Shift+rotella
+  scorre nel tempo. La lista è scorribile verticalmente.
+• Trascina orizzontalmente per selezionare un intervallo, a passi di 1/4
+  di beat; Option disattiva lo snap. Doppio clic seleziona una regione.
+  Forbici: clic per dividere. Split divide ai bordi della selezione o al
+  cursore; i confini MIDI non spezzano le note sostenute.
+• Taglia/Copia/Incolla/Duplica/Elimina; tasto destro nell'arrangiamento
+  offre anche Sposta e Ritaglia. Cmd+X/C/V/D/T, Delete, Cmd+Z. Incolla
+  sostituisce il contenuto nell'intervallo occupato previa conferma; non
+  effettua ripple. Nel MIDI modifica le note; pedali, controller, programmi
+  e meta-eventi non sono spostati. Audio non distruttivo, regioni a precisione
+  di campione, copia/incolla nella stessa traccia sorgente; niente time-stretch.
+• Score: più spazio tra sistemi e battute, beaming per figure brevi,
+  impaginazione adattiva alla densità e cursore colore chiaro. Ritmo leggibile
+  (attivo di default) riduce sovrapposizioni e frammentazione nella notazione:
+  non altera il MIDI. Disattivalo per una notazione più aderente alla griglia.
+• Progetti con audio editato richiedono 0.6; leggibili i progetti 0.4 e 0.5.
+  VST3 diretto non supportato: scegli il formato AU dei plugin.

@@ -44,11 +44,21 @@ struct Group {Unit begin,end;int staff,voice;std::vector<int> pitches;};
 inline std::pair<int,bool> noteShape(int n){switch(n){case 48:return{32,true};case 32:return{32,false};case 24:return{16,true};case 16:return{16,false};case 12:return{8,true};case 8:return{8,false};case 6:return{4,true};case 4:return{4,false};case 3:return{2,true};case 2:return{2,false};default:return{1,false};}}
 inline int durationPiece(Unit left){for(int n:{48,32,24,16,12,8,6,4,3,2,1})if(n<=left)return n;return 1;}
 inline const char* noteType(int base){switch(base){case 32:return"whole";case 16:return"half";case 8:return"quarter";case 4:return"eighth";case 2:return"16th";default:return"32nd";}}
-inline Part makePart(const Midi&m,size_t idx,int mode=0,int snap=2,const std::string&fallback="Parte"){
+inline Part makePart(const Midi&m,size_t idx,int mode=0,int snap=2,const std::string&fallback="Parte",bool readable=false){
     if(idx>=m.tracks.size())throw std::runtime_error("Traccia non valida");const Track&t=m.tracks[idx];snap=std::clamp(snap,1,4);mode=staffMode(t,mode);
     Part p;p.name=t.name().empty()?fallback:t.name();p.staves=mode==1?2:1;p.bass=mode==3;
     std::map<std::tuple<Unit,Unit,int>,std::vector<int>> grouped;Unit end=0;
-    for(auto&n:t.notes()){Unit a=std::max<Unit>(0,snapped(n.start,m.ppq,snap)),b=std::max(a+snap,snapped(n.end,m.ppq,snap));int staff=p.staves==2&&n.pitch<60?1:0;grouped[{a,b,staff}].push_back(n.pitch);end=std::max(end,b);}
+    struct Q{Unit a,b;int staff,pitch;};std::vector<Q> q;std::array<std::set<Unit>,2> starts;
+    for(auto&n:t.notes()){Unit a=std::max<Unit>(0,snapped(n.start,m.ppq,snap)),b=std::max(a+snap,snapped(n.end,m.ppq,snap));int staff=p.staves==2&&n.pitch<60?1:0;if(readable){Unit len=b-a;int best=(int)len;Unit distance=snap+1;for(int d:{1,2,3,4,6,8,12,16,24,32,48})if(d>=snap&&std::abs((Unit)d-len)<distance){distance=std::abs((Unit)d-len);best=d;}if(best!=len&&std::abs((Unit)best-len)<=snap)b=a+best;}q.push_back({a,b,staff,n.pitch});starts[staff].insert(a);}
+    if(readable){
+        // Quantize articulation only on paper: slight overlaps from a live MIDI
+        // performance should not create a new staff voice or a cascade of ties.
+        std::map<std::pair<Unit,int>,std::vector<size_t>> chordGroups;for(size_t i=0;i<q.size();i++)chordGroups[{q[i].a,q[i].staff}].push_back(i);
+        for(auto&[key,indices]:chordGroups){std::vector<Unit> ends;for(size_t i:indices)ends.push_back(q[i].b);std::sort(ends.begin(),ends.end());Unit median=ends[ends.size()/2];
+            for(size_t i:indices){auto&n=q[i];if(std::abs(n.b-median)<=snap)n.b=median;auto next=starts[n.staff].upper_bound(n.a);if(next!=starts[n.staff].end()&&n.b>*next&&n.b-*next<=snap)n.b=*next;n.b=std::max(n.a+snap,n.b);}
+        }
+    }
+    for(auto&n:q){grouped[{n.a,n.b,n.staff}].push_back(n.pitch);end=std::max(end,n.b);}
     std::array<std::vector<Unit>,2> ends;std::vector<Group> groups;
     for(auto&[k,v]:grouped){auto[a,b,staff]=k;auto &ve=ends[staff];size_t voice=0;while(voice<ve.size()&&ve[voice]>a)voice++;if(voice==ve.size())ve.push_back(b);else ve[voice]=b;
         std::sort(v.begin(),v.end());v.erase(std::unique(v.begin(),v.end()),v.end());groups.push_back({a,b,staff,(int)voice,v});}

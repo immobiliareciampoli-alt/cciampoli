@@ -1,7 +1,14 @@
-# Ciapò Studio 0.5 — Audio Edition
+# Ciapò Studio 0.6 — Arrangement & Score Edition
 
 Prototipo macOS per composizione MIDI, piano roll, Score, MusicXML e PDF, accordi e testo, mixer multitraccia e Audio Units. Progetti .ciapo con MIDI originale e modificato, mixer, stato AU quando disponibile e supporti audio incorporati.
 
 0.5: importazione WAV/AIFF/MP3/M4A mono o stereo, player per traccia con waveform, mix e offset in secondi, registrazione del microfono e bounce WAV 24 bit in tempo reale. Audio non time-stretched, max 200 MB e 16 tracce audio, 32 tracce complessive. Il tempo MIDI e l'audio usano una mappa temporale comune con possibile latenza di dispositivo. Trascrizione OpenAI facoltativa con conferma e API key; testo temporizzato LRC/SRT. Nessun materiale personale viene caricato sul repository.
 
 Build universale Intel e Apple Silicon. Il DMG sperimentale si trova in GitHub Actions dopo la compilazione. Non notarizzato; Kontakt ed effetti vanno installati e verificati sul Mac. VST3 diretto non supportato. Le partiture e gli accordi sono trascrizioni automatiche da revisionare.
+
+0.6 — Arrangement & Score Edition: menu contestuali, zoom verticale
+per traccia ed orizzontale, selezione di intervalli, split, cut/copy/paste,
+duplicate, move e trim, undo. Audio editabile non distruttivamente tramite
+regioni, con clipboard per traccia sorgente. MIDI edits sulle note, non
+sull'automazione dei controller. Layout score spazioso adattivo, beaming
+e quantizzazione visiva del ritmo facoltativa.

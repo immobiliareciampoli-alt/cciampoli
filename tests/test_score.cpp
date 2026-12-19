@@ -1,4 +1,5 @@
 #include "../src/Score.hpp"
+#include "../src/Engraving.hpp"
 #include <cassert>
 #include <iostream>
 #include <fstream>
@@ -14,6 +15,7 @@ int main(int argc,char**argv){
     auto xml=musicXML({p},"A & B");assert(xml.find("A &amp; B")!=std::string::npos&&xml.find("<staves>2</staves>")!=std::string::npos&&xml.find("<tie type=\"start\"/>")!=std::string::npos);
     auto c=chordChart(m,1);assert(c.size()==2&&c[0].chords[0].second=="C");
     std::array<double,12> w{};for(int pc:{7,10,2,5,9})w[pc]=1;assert(chordName(w,7)=="Gm9");assert(spelling(61,-1).step=='D'&&spelling(61,-1).alter==-1);
+    auto clean=makePart(m,1,1,2,"Parte",true);assert(clean.staves==2);auto layout=ciapo::engrave::layout(clean,0,clean.measures.size());assert(layout.size()==2&&layout[0].position(0)<layout[0].position(clean.measures[0].len));assert(layout[0].x+layout[0].w<=layout[1].x+.001);
     if(argc>1){std::ofstream f(argv[1]);f<<xml;}
     std::cout<<"Score: grand staff, meter change, complete voices, ties, MusicXML and chord detection passed.\n";
 }
