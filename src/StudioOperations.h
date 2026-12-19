@@ -4,7 +4,7 @@
     editUndo.push_back(working);std::map<size_t,ciapo::region::AudioRegions> snap;for(NSNumber*i in self.clips){AudioClip*c=self.clips[i];snap[i.unsignedIntegerValue]=c->regions;}audioUndo.push_back(std::move(snap));[self.undoChords addObject:[self.chordEdits copy]];[self.undoMedia addObject:[self.clips copy]];[self.undoLyrics addObject:[self.lyrics copy]];
 }
 - (void)undoEdit:(id)sender {
-    (void)sender;NSInteger selected=[self selectedTrack];if(busy||!loaded||editUndo.empty()){[self message:@"Nessuna modifica da annullare"];return;}[self pause];
+    (void)sender;NSInteger selected=[self selectedTrack];if(busy||!loaded||editUndo.empty()){[self message:@"Nessuna modifica da annullare"];return;}[self.canvas cancelPianoInteraction];[self.canvas clearPianoSelection];[self pause];
     Midi restored=std::move(editUndo.back());editUndo.pop_back();for(size_t i=0;i<restored.tracks.size()&&i<working.tracks.size();i++){restored.tracks[i].route=working.tracks[i].route;restored.tracks[i].muted=working.tracks[i].muted;}
     working=std::move(restored);BOOL mediaChanged=self.undoMedia.count&&![self.clips isEqualToDictionary:self.undoMedia.lastObject];
     if(mediaChanged){[self.engine stop];for(AudioClip*c in self.clips.allValues)for(AVAudioNode*n in @[c.player,c.converter])if([self.engine.attachedNodes containsObject:n])[self.engine detachNode:n];self.clips=[self.undoMedia.lastObject mutableCopy];}

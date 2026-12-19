@@ -25,6 +25,16 @@ inline void changeNote(Track&t,size_t index,Tick start,Tick duration,int pitch,i
     if(!next.musical())next.events.push_back({0,(uint8_t)(0xb0|channel),0,{123,0}});
     sortEvents(next);t=std::move(next);
 }
+// Keep original channels in the MIDI file; use the track's override only for playback.
+inline int noteChannel(const Track&t){auto n=t.notes();if(!n.empty())return n.front().channel;auto c=t.channels();return c.empty()?0:*c.begin()-1;}
+inline int soundingChannel(const Track&t,int original){return t.route>=0?t.route&15:std::clamp(original,0,15);}
+inline Tick pianoTick(int ppq,double beat,double grid,bool floorCell=false){
+    if(!std::isfinite(beat)||ppq<=0)return 0;
+    beat=std::max(0.,beat);
+    if(grid>0&&std::isfinite(grid)){double cell=beat/grid;beat=(floorCell?floor(cell+1e-8):round(cell))*grid;}
+    return std::clamp<Tick>(llround(std::min(beat,0xfffffff/(double)ppq)*ppq),0,0xfffffff);
+}
+inline bool sameNote(const Note&a,const Note&b){return a.start==b.start&&a.end==b.end&&a.pitch==b.pitch&&a.velocity==b.velocity&&a.channel==b.channel;}
 inline int transposedKey(int fifths,int shift){
     int tonic=((7*fifths+shift)%12+12)%12,best=0,cost=99;
     for(int f=-7;f<=7;f++)if(((7*f)%12+12)%12==tonic){

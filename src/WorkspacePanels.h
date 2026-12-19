@@ -18,22 +18,22 @@
     NSView*bar=box(NSMakeRect(10,H-94,W-20,84),panel());bar.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;[root addSubview:bar];
     [bar addSubview:label(trackName(working,i),NSMakeRect(12,56,315,22),16,ink(),NSFontWeightSemibold)];
     NSButton*back=btn(@"Torna all’arrangiamento",NSMakeRect(W-230,51,196,29),self,@selector(closeRegionEditor:));back.autoresizingMask=NSViewMinXMargin;[bar addSubview:back];
-    NSSegmentedControl*tools=[NSSegmentedControl segmentedControlWithLabels:@[@"Seleziona",@"Forbici"] trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(selectRegionTool:)];tools.frame=NSMakeRect(9,24,155,27);tools.selectedSegment=0;[bar addSubview:tools];
+    NSSegmentedControl*tools=[NSSegmentedControl segmentedControlWithLabels:@[@"Seleziona",@"Matita",@"Forbici"] trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(selectRegionTool:)];tools.frame=NSMakeRect(9,24,189,27);tools.selectedSegment=0;self.editorToolControl=tools;[bar addSubview:tools];
     NSArray<NSString*>*names=@[@"Split",@"Taglia",@"Copia",@"Incolla",@"Duplica",@"Elimina",@"Ritaglia"];
     SEL actions[]={@selector(splitRegion:),@selector(cutRegion:),@selector(copyRegion:),@selector(pasteRegion:),@selector(duplicateRegion:),@selector(deleteRegion:),@selector(trimRegion:)};
-    for(NSUInteger j=0;j<names.count;j++)[bar addSubview:btn(names[j],NSMakeRect(166+j*67,24,65,27),self,actions[j])];
+    for(NSUInteger j=0;j<names.count;j++)[bar addSubview:btn(names[j],NSMakeRect(200+j*67,24,65,27),self,actions[j])];
     [bar addSubview:btn(@"−",NSMakeRect(9,1,31,23),self,@selector(zoomOut:))];[bar addSubview:btn(@"+",NSMakeRect(42,1,31,23),self,@selector(zoomIn:))];[bar addSubview:btn(@"Adatta",NSMakeRect(75,1,66,23),self,@selector(zoomFit:))];[bar addSubview:btn(@"Sposta…",NSMakeRect(144,1,78,23),self,@selector(moveRegion:))];[bar addSubview:btn(@"Annulla",NSMakeRect(225,1,72,23),self,@selector(undoEdit:))];
-    NSButton*save=btn(@"Salva progetto",NSMakeRect(W-155,4,121,29),self,@selector(saveProject:));save.autoresizingMask=NSViewMinXMargin;[bar addSubview:save];self.editorRangeLabel=label(@"",NSMakeRect(300,4,355,19),11,dim());[bar addSubview:self.editorRangeLabel];
+    NSButton*save=btn(@"Salva progetto",NSMakeRect(W-155,4,121,29),self,@selector(saveProject:));save.autoresizingMask=NSViewMinXMargin;[bar addSubview:save];self.editorGridMenu=[self pianoGridMenuAt:NSMakeRect(300,1,116,23)];[bar addSubview:self.editorGridMenu];self.editorRangeLabel=label(@"",NSMakeRect(420,4,310,19),11,dim());[bar addSubview:self.editorRangeLabel];
     NSScrollView*scroll=[[NSScrollView alloc]initWithFrame:NSMakeRect(10,10,W-20,H-110)];scroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;scroll.hasVerticalScroller=YES;scroll.drawsBackground=NO;[root addSubview:scroll];
     Canvas*cv=[[Canvas alloc]initWithFrame:scroll.bounds];cv.midi=&working;cv.clips=self.clips;cv.track=i;cv.trackOrder=&visibleTracks;cv.trackIcons=self.trackIcons;cv.overview=NO;cv.beat=cursor;
-    __weak Studio*ws=self;cv.seek=^(double b){[ws seek:b resume:YES];};cv.selectTrack=^(NSInteger idx){[ws selectTrackIndex:idx];};cv.rangeChanged=^{[ws updateRangeLabel];};cv.splitAt=^(double b){[ws splitAtBeat:b];};cv.regionMenu=^NSMenu*(NSInteger idx){return [ws contextMenuForTrack:idx includeRegions:YES];};cv.moveAudioRegion=^(NSInteger from,NSInteger to,double x,double z,double dest){[ws moveDraggedAudioFrom:from to:to start:x end:z destination:dest];};
+    __weak Studio*ws=self;cv.seek=^(double b){[ws seek:b resume:YES];};cv.selectTrack=^(NSInteger idx){[ws selectTrackIndex:idx];};cv.rangeChanged=^{[ws updateRangeLabel];};cv.splitAt=^(double b){[ws splitAtBeat:b];};cv.regionMenu=^NSMenu*(NSInteger idx){return [ws contextMenuForTrack:idx includeRegions:YES];};cv.moveAudioRegion=^(NSInteger from,NSInteger to,double x,double z,double dest){[ws moveDraggedAudioFrom:from to:to start:x end:z destination:dest];};[self wirePianoCanvas:cv];
     cv.selectionTrack=i;cv.selectionStart=a;cv.selectionEnd=b;double total=std::max(4.,(double)working.end()/working.ppq),span=std::max(2.,(b-a)*1.5);cv.zoom=std::clamp(total/span,1.,64.);cv.originBeat=std::max(0.,a-(b-a)*.15);
-    scroll.documentView=cv;self.editorCanvas=cv;self.canvas=cv;[cv resizeRows];[self updateRangeLabel];
+    scroll.documentView=cv;self.editorCanvas=cv;self.canvas=cv;[cv resizeRows];[self syncPianoTools];[self updateRangeLabel];
     [w center];[w makeKeyAndOrderFront:nil];[self message:@"Editor aperto · tutte le modifiche appartengono al progetto corrente"];
 }
 - (void)closeRegionEditor:(id)sender{(void)sender;if(self.editorWindow)[self.editorWindow close];}
 - (void)didCloseRegionEditor{
-    Canvas*cv=self.editorCanvas;self.editorWindow=nil;self.editorCanvas=nil;self.editorRangeLabel=nil;self.canvas=self.mainCanvas;
+    Canvas*cv=self.editorCanvas;[cv cancelPianoInteraction];[self stopPianoPreview];self.editorWindow=nil;self.editorCanvas=nil;self.editorRangeLabel=nil;self.editorToolControl=nil;self.editorGridMenu=nil;self.canvas=self.mainCanvas;
     if(cv&&cv.selectionTrack==[self selectedTrack]&&[cv hasRange]){self.canvas.selectionTrack=cv.selectionTrack;self.canvas.selectionStart=cv.selectionStart;self.canvas.selectionEnd=cv.selectionEnd;}
     [self syncInspector];[self.canvas setNeedsDisplay:YES];[self updateRangeLabel];[self.window makeKeyAndOrderFront:nil];
 }

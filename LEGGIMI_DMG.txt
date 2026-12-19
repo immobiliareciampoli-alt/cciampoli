@@ -1,8 +1,8 @@
-CIAPÒ STUDIO / 0.9.2
+CIAPÒ STUDIO / 0.9.3
 Ambiente di composizione MIDI nativo per macOS · Prototipo sperimentale
 
 INSTALLAZIONE
-1. Apri Ciapo_Studio_0.9.2_Mac.dmg.
+1. Apri Ciapo_Studio_0.9.3_Mac.dmg.
 2. Trascina Ciapo Studio.app in Applicazioni.
 3. Espelli l'immagine disco e avvia l'app. Puoi sostituire la versione precedente (non modifica i tuoi MIDI).
 Supporta macOS 12+ su Intel e Apple Silicon. Il pacchetto è firmato localmente,
@@ -218,3 +218,10 @@ Il pulsante rosso REC è ora nella barra di trasporto accanto a Riproduci, Stop 
 
 NOVITÀ 0.9.2 – IDENTITÀ VISIVA
 Logo Ciapò Studio con la C sottile in alto a destra, nel Dock, nelle Applicazioni e nel volume installatore.
+
+NOVITÀ 0.9.3 – PIANO ROLL EDITABILE
+- Doppio clic in uno spazio vuoto o usa Matita per inserire una nota; trascina con Matita per impostare la durata.
+- Clic su un tasto verticale per ascoltare lo strumento AU della traccia, rilascia per terminare; scorri verticalmente per altre ottave. L’anteprima segue volume, pan, effetti e Mute/Solo.
+- Trascina il corpo di una nota per cambiare beat e altezza; il bordo destro per variare durata. Canc elimina la nota selezionata; Cmd+Z annulla.
+- Griglia 1/4–1/32 o libera; Option durante il trascinamento disabilita l’aggancio, Shift seleziona un intervallo.
+- Modifiche condivise con arrangiamento e score. Una sovrapposizione di due note con identico pitch e canale viene segnalata per evitare dati MIDI ambigui.

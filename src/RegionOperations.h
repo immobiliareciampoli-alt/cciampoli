@@ -1,7 +1,7 @@
 - (void)updateRangeLabel{
-    if(!self.rangeLabel)return;if([self.canvas hasRange]){double a=std::min(self.canvas.selectionStart,self.canvas.selectionEnd),b=std::max(self.canvas.selectionStart,self.canvas.selectionEnd);self.rangeLabel.stringValue=[NSString stringWithFormat:@"Beat %.2f – %.2f  ·  %.2f quarti",a+1,b+1,b-a];}else self.rangeLabel.stringValue=@"Trascina audio · ⇧ trascina: seleziona";if(self.editorRangeLabel)self.editorRangeLabel.stringValue=self.rangeLabel.stringValue;
+    if(!self.rangeLabel)return;if([self.canvas hasRange]){double a=std::min(self.canvas.selectionStart,self.canvas.selectionEnd),b=std::max(self.canvas.selectionStart,self.canvas.selectionEnd);self.rangeLabel.stringValue=[NSString stringWithFormat:@"Beat %.2f – %.2f  ·  %.2f quarti",a+1,b+1,b-a];}else self.rangeLabel.stringValue=[self.canvas isPiano]?@"Doppio clic: nota · ⌥: libera":@"Trascina audio · ⇧ trascina: seleziona";if(self.editorRangeLabel)self.editorRangeLabel.stringValue=self.rangeLabel.stringValue;
 }
-- (void)selectRegionTool:(NSSegmentedControl*)sender{self.canvas.scissors=sender.selectedSegment==1;[self message:self.canvas.scissors?@"Forbici attive · clic su una regione per dividerla":@"Trascina un audio per spostarlo · Shift+trascina per selezionare un intervallo"];}
+- (void)selectRegionTool:(NSSegmentedControl*)sender{[self.canvas cancelPianoInteraction];self.canvas.pencil=sender.selectedSegment==1&&[self.canvas isPiano];self.canvas.scissors=sender.selectedSegment==2;[self message:self.canvas.scissors?@"Forbici attive · clic su una regione per dividerla":self.canvas.pencil?@"Matita · clic per inserire una nota, trascina per definirne la durata":[self.canvas isPiano]?@"Doppio clic su uno spazio vuoto per creare una nota; trascina la nota o il suo bordo · ⌥ libero · Shift seleziona intervallo":@"Trascina un audio per spostarlo · Shift+trascina per selezionare un intervallo"];}
 - (void)zoomIn:(id)sender{(void)sender;[self.canvas zoomBy:1.55 anchor:cursor];}
 - (void)zoomOut:(id)sender{(void)sender;[self.canvas zoomBy:1/1.55 anchor:cursor];}
 - (void)zoomFit:(id)sender{(void)sender;[self.canvas fitTimeline];}
@@ -42,7 +42,7 @@
     }catch(const std::exception&e){[self message:ns(e.what())];}
 }
 - (void)cutRegion:(id)sender{(void)sender;double a,b;NSInteger i;if([self regionBounds:&a end:&b index:&i]&&[self storeRegionFrom:a to:b index:i])[self deleteRangeFrom:a to:b index:i];}
-- (void)deleteRegion:(id)sender{(void)sender;double a,b;NSInteger i;if([self regionBounds:&a end:&b index:&i])[self deleteRangeFrom:a to:b index:i];}
+- (void)deleteRegion:(id)sender{(void)sender;if([self.canvas hasSelectedPianoNote]){[self.canvas deleteSelectedPianoNote];return;}double a,b;NSInteger i;if([self regionBounds:&a end:&b index:&i])[self deleteRangeFrom:a to:b index:i];}
 - (BOOL)confirmOverwrite:(BOOL)overlap {
     if(!overlap)return YES;NSAlert*a=[NSAlert new];a.messageText=@"Sostituire il contenuto nella destinazione?";a.informativeText=@"L'incolla sostituisce le note o l'audio nell'intervallo occupato. Non sposta il resto della traccia. Puoi annullare con ⌘Z.";[a addButtonWithTitle:@"Sostituisci"];[a addButtonWithTitle:@"Annulla"];return [a runModal]==NSAlertFirstButtonReturn;
 }
