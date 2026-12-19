@@ -1,5 +1,5 @@
-# Ciapò Studio 0.2
+# Ciapò Studio 0.3
 
-Prototipo nativo macOS per composizione e umanizzazione MIDI; arrangiamento, transport, mixer multitraccia, strumenti ed effetti Audio Units, EQ e compressore per traccia. Non include plugin di terze parti né librerie musicali.
+Prototipo macOS per composizione e umanizzazione MIDI; mixer multitraccia, strumenti ed effetti Audio Units, EQ e compressore, Score a pentagramma con MusicXML e PDF, leggio con accordi suggeriti e testo editabile. Trascrizione vocale opzionale tramite API OpenAI (chiave dell'utente, conferma esplicita, fatturazione separata; nessun brano viene caricato sul repository).
 
-Il DMG universale sperimentale si trova tra gli artifact di GitHub Actions dopo la compilazione. Non notarizzato; Kontakt e gli effetti vanno installati e verificati sul Mac dell'utente. VST3 diretto non supportato in questa versione.
+Build universale Intel e Apple Silicon. Il DMG sperimentale si trova in GitHub Actions dopo la compilazione. Non notarizzato; Kontakt ed effetti vanno installati e verificati sul Mac. VST3 diretto non supportato. Le partiture e gli accordi sono trascrizioni automatiche da revisionare.

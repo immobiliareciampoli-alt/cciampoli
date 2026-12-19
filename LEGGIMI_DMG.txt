@@ -1,8 +1,8 @@
-CIAPÒ STUDIO / 0.2
+CIAPÒ STUDIO / 0.3
 Ambiente di composizione MIDI nativo per macOS · Prototipo sperimentale
 
 INSTALLAZIONE
-1. Apri Ciapo_Studio_0.2_Mac.dmg.
+1. Apri Ciapo_Studio_0.3_Mac.dmg.
 2. Trascina Ciapo Studio.app in Applicazioni.
 3. Espelli l'immagine disco e avvia l'app. Puoi sostituire la 0.1 (non modifica i tuoi MIDI).
 Supporta macOS 12+ su Intel e Apple Silicon. Il pacchetto è firmato localmente,
@@ -60,3 +60,36 @@ ha un solo insert esterno. Il piano roll è visuale. La panoramica usa beat musi
 I test automatizzati verificano il core MIDI, l'associazione delle tracce e il
 grafo audio con strumenti Apple, oltre a firma ad hoc, architetture e DMG.
 Il funzionamento dei plugin di terze parti e della GUI va verificato sul tuo Mac.
+
+NOVITÀ 0.3 · SCORE E ACCORDI + TESTO
+- Score: seleziona una traccia musicale. Pentagramma automatico, doppio
+  pentagramma per pianoforte, chiave di violino o basso selezionabili.
+- Griglia 1/8, 1/16 o 1/32: regola la quantizzazione SOLO della notazione.
+  Le note MIDI originali non cambiano. Il disegno è una prima trascrizione
+  convenzionale, non un'edizione musicale professionale: abbellimenti,
+  terzine, articolazioni, notazione specifica di batteria e ritmiche complesse
+  possono richiedere revisione in un editor di spartiti.
+- Vai avanti/indietro tra pagine, clicca una battuta per ascoltarla;
+  durante la riproduzione lo score segue la posizione.
+- PDF partitura: esporta la parte corrente in pagine A4 orizzontali.
+- MusicXML: esporta la parte corrente o tutte le parti melodiche. La
+  versione completa tralascia le percussioni. Importabile in altri editor.
+- Accordi + testo: analizza gli accordi su tutte le tracce melodiche, con
+  1/2/4 analisi per battuta. Rilevamento euristico, da verificare: gli accordi
+  sono suggerimenti, non garantiti. Nomi italiani. Doppio clic sulla battuta
+  per correggere accordi e testo. Rileva accordi può rigenerare le proposte.
+- Testo: scrivi, incolla o importa un TXT. Ogni riga corrisponde a una battuta;
+  inserisci righe vuote per introduzioni/pausa. PDF leggio esporta accordi
+  e parole in pagine stampabili. Le correzioni sono in memoria fino a uscita.
+- Voce → AI: scegli un file vocale isolato WAV/MP3/M4A/FLAC (max 25 MB).
+  Il servizio OpenAI viene chiamato SOLO se inserisci la tua chiave API
+  nel campo protetto locale e premi Invia e trascrivi. Non viene salvata
+  sul disco. L'audio selezionato viene trasmesso a OpenAI; i MIDI non sono
+  inviati. È richiesta fatturazione API separata da ChatGPT Plus.
+  Il modello gpt-transcribe fornisce testo, NON sincronizzazione di parole
+  nel tempo; l'editor consente di correggere e distribuire le righe per
+  battuta. I risultati del canto possono contenere errori. Non è stato
+  inviato audio personale né eseguito un test API con chiave reale in CI.
+- Il PDF e MusicXML sono verificati in CI con una demo originale. Il
+  look, la leggibilità e la resa delle partiture dense vanno provati
+  con i tuoi MIDI. Rimangono le limitazioni della versione 0.2.
