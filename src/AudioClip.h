@@ -13,6 +13,7 @@ static NSURL* mediaTemp(NSString*ext){
 static NSString* audioSuffix(NSURL*u){NSString*s=u.pathExtension.lowercaseString;if([@[@"wav",@"aiff",@"aif",@"mp3",@"m4a",@"caf",@"flac",@"aac"]containsObject:s])return s;return @"wav";}
 @interface AudioClip:NSObject {
 @public std::vector<float> peaks;
+@public std::array<std::vector<float>,2> channelPeaks;
 @public ciapo::region::AudioRegions regions;
     double _startSeconds;
 }
@@ -36,9 +37,15 @@ static NSString* audioSuffix(NSURL*u){NSString*s=u.pathExtension.lowercaseString
     if(!_file||_file.length<=0||_file.processingFormat.channelCount<1||_file.processingFormat.channelCount>2||_file.processingFormat.sampleRate<=0||_file.length>UINT32_MAX||_file.length/_file.processingFormat.sampleRate>7200||!_byteSize||_byteSize>AUDIO_CAP){
         if(error&&!*error)*error=[NSError errorWithDomain:@"CiapoAudio" code:1 userInfo:@{NSLocalizedDescriptionKey:@"Audio non valido: mono/stereo, massimo 2 ore e 200 MB"}];return nil;
     }
-    _player=[AVAudioPlayerNode new];_converter=[AVAudioMixerNode new];peaks.assign(640,0);AVAudioPCMBuffer*b=[[AVAudioPCMBuffer alloc]initWithPCMFormat:_file.processingFormat frameCapacity:8192];
+    _player=[AVAudioPlayerNode new];_converter=[AVAudioMixerNode new];peaks.assign(640,0);for(auto&lane:channelPeaks)lane.assign(peaks.size(),0);AVAudioPCMBuffer*b=[[AVAudioPCMBuffer alloc]initWithPCMFormat:_file.processingFormat frameCapacity:8192];
     AVAudioFramePosition pos=0;while(pos<_file.length){AVAudioFrameCount count=(AVAudioFrameCount)std::min<AVAudioFramePosition>(8192,_file.length-pos);if(![_file readIntoBuffer:b frameCount:count error:error])return nil;if(!b.frameLength)break;float*const*data=b.floatChannelData;if(!data)break;
-        for(AVAudioFrameCount i=0;i<b.frameLength;i++){size_t bin=std::min<size_t>(peaks.size()-1,(size_t)((long double)(pos+i)*peaks.size()/_file.length));for(AVAudioChannelCount c=0;c<b.format.channelCount;c++)if(std::isfinite(data[c][i]))peaks[bin]=std::max(peaks[bin],std::min(1.f,std::abs(data[c][i])));}
+        for(AVAudioFrameCount i=0;i<b.frameLength;i++){
+            size_t bin=std::min<size_t>(peaks.size()-1,(size_t)((long double)(pos+i)*peaks.size()/_file.length));
+            for(int ch=0;ch<2;ch++){
+                float value=data[std::min<AVAudioChannelCount>(ch,b.format.channelCount-1)][i];
+                if(std::isfinite(value)){float level=std::min(1.f,std::abs(value));channelPeaks[ch][bin]=std::max(channelPeaks[ch][bin],level);peaks[bin]=std::max(peaks[bin],level);}
+            }
+        }
         pos+=b.frameLength;
     }_file.framePosition=0;regions={{start,0,_file.length}};return self;
 }

@@ -154,7 +154,7 @@
 }
 - (std::vector<size_t>)rows{if(self.trackOrder)return *self.trackOrder;std::vector<size_t>a;if(self.midi)for(size_t i=0;i<self.midi->tracks.size();i++)if(self.midi->tracks[i].musical())a.push_back(i);return a;}
 - (CGFloat)left{ return self.overview?124:50; }
-- (CGFloat)rowHeight:(size_t)idx count:(size_t)count {NSNumber*n=self.heights[@(idx)];return n?std::clamp<CGFloat>(n.doubleValue,44,340):count==1?148:76;}
+- (CGFloat)rowHeight:(size_t)idx count:(size_t)count {NSNumber*n=self.heights[@(idx)];return n?std::clamp<CGFloat>(n.doubleValue,44,340):count==1?148:self.clips[@(idx)]?116:76;}
 - (CGFloat)viewportHeight {return std::max<CGFloat>(80,self.enclosingScrollView?self.enclosingScrollView.contentSize.height:self.bounds.size.height);}
 - (void)resizeRows{
     if(!self.enclosingScrollView)return;CGFloat h=[self viewportHeight];if(self.overview){auto rows=[self rows];CGFloat total=32;for(size_t i:rows)total+=[self rowHeight:i count:rows.size()];h=std::max(h,total+16);}CGFloat w=std::max<CGFloat>(100,self.enclosingScrollView.contentSize.width);
@@ -181,12 +181,40 @@
 - (NSInteger)rowAt:(CGFloat)y edge:(BOOL*)edge {if(edge)*edge=NO;if(!self.overview)return self.track;auto rows=[self rows];CGFloat top=32;for(size_t i:rows){CGFloat h=[self rowHeight:i count:rows.size()];if(y>=top&&y<=top+h){if(edge)*edge=(top+h-y<=6);return i;}top+=h;}return -1;}
 - (void)resetCursorRects{[super resetCursorRects];if(!self.overview)return;auto rows=[self rows];CGFloat y=32;for(size_t i:rows){y+=[self rowHeight:i count:rows.size()];[self addCursorRect:NSMakeRect(0,y-6,self.bounds.size.width,6) cursor:NSCursor.resizeUpDownCursor];}}
 - (void)paintWave:(AudioClip*)c clock:(const TempoClock&)clock y:(CGFloat)y h:(CGFloat)h {
-    double rate=c.file.processingFormat.sampleRate;CGFloat l=[self left],w=self.bounds.size.width;for(auto&r:c->regions){double t0=r.at,t1=r.end(rate);if(t1<=0)continue;CGFloat x0=[self xBeat:clock.beat(std::max(0.,t0))],x1=[self xBeat:clock.beat(t1)];NSRect q=NSIntersectionRect(NSMakeRect(x0+1,y+3,std::max<CGFloat>(1,x1-x0-2),h-6),NSMakeRect(l,y,w-l,h));if(NSIsEmptyRect(q))continue;
-        [rgb(39,70,88)setFill];[[NSBezierPath bezierPathWithRoundedRect:q xRadius:4 yRadius:4]fill];[rgb(68,113,139)setStroke];[[NSBezierPath bezierPathWithRoundedRect:q xRadius:4 yRadius:4]stroke];
-        [NSGraphicsContext saveGraphicsState];NSRectClip(q);CGFloat center=y+h*.55;[rgb(128,197,225)setStroke];NSBezierPath*p=[NSBezierPath bezierPath];p.lineWidth=1.1;
-        size_t first=std::min(c->peaks.size()-1,(size_t)((long double)r.first*c->peaks.size()/c.file.length)),last=std::min(c->peaks.size()-1,(size_t)((long double)(r.first+r.count)*c->peaks.size()/c.file.length));
-        double spanFrames=(double)c.file.length/c->peaks.size();for(size_t k=first;k<=last;k++){double frame=std::clamp(k*spanFrames,(double)r.first,(double)(r.first+r.count));double at=t0+(frame-r.first)/rate;if(at<0)continue;CGFloat x=[self xBeat:clock.beat(at)];if(x<q.origin.x||x>NSMaxX(q))continue;CGFloat amp=std::max<CGFloat>(.6,c->peaks[k]*(h*.36));[p moveToPoint:NSMakePoint(x,center-amp)];[p lineToPoint:NSMakePoint(x,center+amp)];}[p stroke];
-        if(q.size.width>70&&h>45)[c.name drawInRect:NSMakeRect(q.origin.x+7,y+6,q.size.width-14,16) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:10 weight:NSFontWeightSemibold],NSForegroundColorAttributeName:rgb(200,231,245)}];[NSGraphicsContext restoreGraphicsState];
+    double rate=c.file.processingFormat.sampleRate;CGFloat l=[self left],w=self.bounds.size.width;
+    BOOL mono=c.file.processingFormat.channelCount==1;
+    for(auto&r:c->regions){
+        double t0=r.at,t1=r.end(rate);if(t1<=0)continue;
+        CGFloat x0=[self xBeat:clock.beat(std::max(0.,t0))],x1=[self xBeat:clock.beat(t1)];
+        NSRect q=NSIntersectionRect(NSMakeRect(x0+1,y+3,std::max<CGFloat>(1,x1-x0-2),h-6),NSMakeRect(l,y,w-l,h));if(NSIsEmptyRect(q))continue;
+        [rgb(39,70,88)setFill];[[NSBezierPath bezierPathWithRoundedRect:q xRadius:4 yRadius:4]fill];
+        [rgb(81,126,150)setStroke];[[NSBezierPath bezierPathWithRoundedRect:q xRadius:4 yRadius:4]stroke];
+        [NSGraphicsContext saveGraphicsState];NSRectClip(q);
+        CGFloat header=h>=65?17:0,gap=4,laneTop=NSMinY(q)+header+3,laneHeight=std::max<CGFloat>(2,(NSHeight(q)-header-6-gap)/2);
+        CGFloat innerX=NSMinX(q)+2,innerW=std::max<CGFloat>(0,NSWidth(q)-4);
+        for(int ch=0;ch<2;ch++){
+            CGFloat row=laneTop+ch*(laneHeight+gap),center=row+laneHeight/2;
+            [(ch==0?rgb(27,52,68):rgb(30,57,73))setFill];NSRectFill(NSMakeRect(innerX,row,innerW,laneHeight));
+            [[rgb(117,161,182) colorWithAlphaComponent:.38]setFill];NSRectFillUsingOperation(NSMakeRect(innerX,center,innerW,.65),NSCompositingOperationSourceOver);
+            const auto&peaks=c->channelPeaks[ch];if(peaks.empty()||c.file.length<=0)continue;
+            size_t first=std::min(peaks.size()-1,(size_t)((long double)r.first*peaks.size()/c.file.length));
+            size_t last=std::min(peaks.size()-1,(size_t)((long double)(r.first+r.count)*peaks.size()/c.file.length));
+            [(ch==0?rgb(134,211,239):rgb(113,190,224))setStroke];NSBezierPath*wave=[NSBezierPath bezierPath];wave.lineWidth=1.05;
+            for(size_t k=first;k<=last;k++){
+                double frame=std::clamp(k*(double)c.file.length/peaks.size(),(double)r.first,(double)(r.first+r.count));
+                double at=t0+(frame-r.first)/rate;if(at<0)continue;CGFloat x=[self xBeat:clock.beat(at)];if(x<NSMinX(q)||x>NSMaxX(q))continue;
+                CGFloat amp=std::max<CGFloat>(.35,peaks[k]*(laneHeight*.46));[wave moveToPoint:NSMakePoint(x,center-amp)];[wave lineToPoint:NSMakePoint(x,center+amp)];
+            }[wave stroke];
+            if(laneHeight>=12&&innerW>=22){
+                NSRect tag=NSMakeRect(innerX+2,row+1,15,std::min<CGFloat>(13,laneHeight-2));[rgb(23,43,56)setFill];[[NSBezierPath bezierPathWithRoundedRect:tag xRadius:2 yRadius:2]fill];
+                [(ch==0?@"L":@"R")drawAtPoint:NSMakePoint(tag.origin.x+4,tag.origin.y)withAttributes:@{NSFontAttributeName:[NSFont monospacedSystemFontOfSize:9 weight:NSFontWeightSemibold],NSForegroundColorAttributeName:rgb(200,231,245)}];
+            }
+        }
+        if(header&&NSWidth(q)>50){
+            NSString*name=mono?[c.name stringByAppendingString:@" · mono"]:c.name;
+            [name drawInRect:NSMakeRect(NSMinX(q)+7,NSMinY(q)+2,NSWidth(q)-14,15) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:10 weight:NSFontWeightSemibold],NSForegroundColorAttributeName:rgb(200,231,245)}];
+        }
+        [NSGraphicsContext restoreGraphicsState];
     }
 }
 - (void)drawSelectionFor:(NSInteger)idx y:(CGFloat)y h:(CGFloat)h{
@@ -199,7 +227,7 @@
     [self clampOrigin];Midi&m=*self.midi;TempoClock clock(m);NSDictionary*sm=@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:10 weight:NSFontWeightMedium],NSForegroundColorAttributeName:dim()};
     if(self.overview){
         auto rows=[self rows];CGFloat y=top;for(size_t j=0;j<rows.size();j++){size_t i=rows[j];CGFloat rh=[self rowHeight:i count:rows.size()];NSColor*c=trackColor(j);[(i==(size_t)self.track?rgb(39,47,54):rgb(30,35,42))setFill];NSRectFill(NSMakeRect(0,y,w,rh-1));[rgb(41,47,55)setFill];NSRectFill(NSMakeRect(0,y,l-1,rh-1));[c setFill];NSRectFill(NSMakeRect(4,y+7,3,rh-14));
-            [[NSString stringWithFormat:@"%@ %@",self.trackIcons[@(i)]?: (self.clips[@(i)]?@"〰":@"♪"),trackName(m,i)] drawInRect:NSMakeRect(12,y+9,l-18,18)withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightSemibold],NSForegroundColorAttributeName:ink()}];NSString*type=self.clips[@(i)]?@"AUDIO":@"MIDI";[type drawAtPoint:NSMakePoint(12,y+29) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:9 weight:NSFontWeightMedium],NSForegroundColorAttributeName:dim()}];
+            [[NSString stringWithFormat:@"%@ %@",self.trackIcons[@(i)]?: (self.clips[@(i)]?@"〰":@"♪"),trackName(m,i)] drawInRect:NSMakeRect(12,y+9,l-18,18)withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightSemibold],NSForegroundColorAttributeName:ink()}];NSString*type=self.clips[@(i)]?(self.clips[@(i)].file.processingFormat.channelCount==1?@"AUDIO · MONO":@"AUDIO · STEREO"):@"MIDI";[type drawAtPoint:NSMakePoint(12,y+29) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:9 weight:NSFontWeightMedium],NSForegroundColorAttributeName:dim()}];
             AudioClip*clip=self.clips[@(i)];if(clip)[self paintWave:clip clock:clock y:y h:rh];else{
                 auto notes=m.tracks[i].notes();auto cuts=ciapo::region::boundaries(m.tracks[i]);int low=127,high=0;for(auto&n:notes){low=std::min(low,n.pitch);high=std::max(high,n.pitch);}if(high-low<12){low=std::max(0,low-6);high=std::min(127,high+6);}double range=std::max(12,high-low);
                 [NSGraphicsContext saveGraphicsState];NSRectClip(NSMakeRect(l,y,w-l,rh));for(size_t k=1;k<cuts.size();k++){CGFloat a=[self xBeat:(double)cuts[k-1]/m.ppq],b=[self xBeat:(double)cuts[k]/m.ppq];if(b<=a)continue;NSRect q=NSMakeRect(a+1,y+3,std::max<CGFloat>(1,b-a-2),rh-6);[[c colorWithAlphaComponent:.16]setFill];NSRectFillUsingOperation(q,NSCompositingOperationSourceOver);[[c colorWithAlphaComponent:.55]setStroke];[[NSBezierPath bezierPathWithRoundedRect:q xRadius:4 yRadius:4]stroke];if(b-a>85&&rh>60&&a>=l)[trackName(m,i) drawInRect:NSMakeRect(a+7,y+7,b-a-14,15)withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:10 weight:NSFontWeightMedium],NSForegroundColorAttributeName:c}];}
