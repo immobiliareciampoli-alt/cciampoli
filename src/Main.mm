@@ -118,7 +118,30 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
     for(int ch=0;ch<2;ch++){float v=ch?self.r:self.l;double db=20*log10(std::max(1e-6f,v));CGFloat fill=std::clamp((db+60)/60.,0.,1.);CGFloat w=(b.size.width-5)/2;NSRect r=NSMakeRect(2+ch*(w+1),2,w,(b.size.height-4)*fill);[(db> -3?rgb(239,145,91):rgb(113,211,183)) setFill];NSRectFill(r);}
 }
 @end
-@interface Studio:NSObject<NSApplicationDelegate,NSTableViewDataSource,NSTableViewDelegate,NSWindowDelegate,NSSplitViewDelegate>{
+// A persistent workspace surface with draggable separators, independent of AppKit's
+// automatic split-view resizing (which can re-distribute panes during a drag).
+@interface WorkspaceBody:NSView
+@property(nonatomic,copy) void(^resized)(void);
+@end
+@implementation WorkspaceBody
+- (void)resizeSubviewsWithOldSize:(NSSize)old{if(self.resized)self.resized();else[super resizeSubviewsWithOldSize:old];}
+@end
+@interface WorkspaceDivider:NSView
+@property(nonatomic,copy) void(^moved)(CGFloat);
+@property(nonatomic,copy) void(^finished)(void);
+@end
+@implementation WorkspaceDivider{
+    CGFloat _grab;
+}
+- (void)resetCursorRects{[self addCursorRect:self.bounds cursor:NSCursor.resizeLeftRightCursor];}
+- (void)drawRect:(NSRect)dirty{(void)dirty;NSRect b=self.bounds;[rgb(61,70,78)setFill];[[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(NSMidX(b)-1,8,2,MAX(1,NSHeight(b)-16)) xRadius:1 yRadius:1]fill];[rgb(118,138,150)setFill];[[NSBezierPath bezierPathWithRoundedRect:NSMakeRect(NSMidX(b)-1.5,NSMidY(b)-23,3,46) xRadius:1.5 yRadius:1.5]fill];}
+- (BOOL)acceptsFirstMouse:(NSEvent*)e{(void)e;return YES;}
+- (void)mouseDown:(NSEvent*)e{_grab=[self convertPoint:e.locationInWindow fromView:nil].x;}
+- (void)mouseDragged:(NSEvent*)e{if(self.moved)self.moved([self.superview convertPoint:e.locationInWindow fromView:nil].x-_grab);}
+- (void)mouseUp:(NSEvent*)e{(void)e;if(self.finished)self.finished();}
+@end
+
+@interface Studio:NSObject<NSApplicationDelegate,NSTableViewDataSource,NSTableViewDelegate,NSWindowDelegate>{
     Midi original,working;BOOL loaded,busy,sequenceValid,notationDirty,chartDirty,transcribing,scoreReadable;std::vector<size_t> visibleTracks;double cursor;NSInteger lastSelectedTrack;
     Part scorePart;std::vector<ChartBar> leadBars;NSInteger viewMode,scoreTrack,scoreStaffMode,scoreSnap,chartDensity;NSUInteger projectGeneration;
     std::vector<Midi> editUndo;
@@ -127,7 +150,8 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
     BOOL transportRunning,recording,bounceTap;double playStarted,playStartSeconds,recordOffset,recordStarted,bounceOldCursor;
 }
 @property(nonatomic,strong) NSWindow *window;
-@property(nonatomic,strong) NSSplitView *workspaceSplit;
+@property(nonatomic,strong) WorkspaceBody *workspaceSplit;
+@property(nonatomic,strong) WorkspaceDivider *leftDivider,*rightDivider;
 @property(nonatomic,strong) AVAudioEngine *engine;
 @property(nonatomic,strong) AVAudioSequencer *sequence;
 @property(nonatomic,strong) NSMutableDictionary<NSNumber*,ChannelStrip*> *strips;
@@ -255,46 +279,56 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
         }
         document.autoresizingMask=NSViewWidthSizable;
     }
-    NSSplitView*split=[[NSSplitView alloc]initWithFrame:NSMakeRect(15,48,W-30,bodyH)];split.vertical=YES;split.dividerStyle=NSSplitViewDividerStyleThick;split.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
-    CGFloat d=split.dividerThickness;
+    WorkspaceBody*split=[[WorkspaceBody alloc]initWithFrame:NSMakeRect(15,48,W-30,bodyH)];split.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;
+    CGFloat d=10;
     [left removeFromSuperview];[center removeFromSuperview];[right removeFromSuperview];
     left.frame=NSMakeRect(0,0,leftW,bodyH);center.frame=NSMakeRect(leftW+d,0,W-30-leftW-rightW-2*d,bodyH);right.frame=NSMakeRect(W-30-rightW,0,rightW,bodyH);
-    [split addSubview:left];[split addSubview:center];[split addSubview:right];self.workspaceSplit=split;split.delegate=self;[root addSubview:split];[split adjustSubviews];split.autosaveName=@"CiapoWorkspaceWidths";[self splitViewDidResizeSubviews:[NSNotification notificationWithName:NSSplitViewDidResizeSubviewsNotification object:split]];
+    [split addSubview:left];[split addSubview:center];[split addSubview:right];self.workspaceSplit=split;
+    self.leftDivider=[[WorkspaceDivider alloc]initWithFrame:NSZeroRect];self.rightDivider=[[WorkspaceDivider alloc]initWithFrame:NSZeroRect];
+    [split addSubview:self.leftDivider];[split addSubview:self.rightDivider];
+    self.leftDivider.moved=^(CGFloat x){[ws moveWorkspaceDivider:0 to:x];};self.rightDivider.moved=^(CGFloat x){[ws moveWorkspaceDivider:1 to:x];};
+    self.leftDivider.finished=^{[ws rememberWorkspaceWidths];};self.rightDivider.finished=^{[ws rememberWorkspaceWidths];};
+    split.resized=^{Studio*active=ws;if(active)[active layoutWorkspaceLeft:NSWidth(active.workspaceSplit.subviews[0].frame) right:NSWidth(active.workspaceSplit.subviews[2].frame)];};
+    [root addSubview:split];NSUserDefaults*settings=NSUserDefaults.standardUserDefaults;CGFloat lw=[settings doubleForKey:@"CiapoLeftPaneWidth"],rw=[settings doubleForKey:@"CiapoRightPaneWidth"];[self layoutWorkspaceLeft:lw>0?lw:242 right:rw>0?rw:318];
     self.status=label(@"Pronto · Apri uno o più file MIDI",NSMakeRect(18,9,W-35,27),12,dim());self.status.autoresizingMask=NSViewWidthSizable;[root addSubview:self.status];
     [self configureMenu];[self.window center];[self.window makeKeyAndOrderFront:nil];[NSApp activateIgnoringOtherApps:YES];[self scan:nil];[self syncInspector];[self updateValueLabels];
     self.eventMonitor=[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown handler:^NSEvent*(NSEvent*e){return [ws keyEvent:e];}];
     self.timer=[NSTimer scheduledTimerWithTimeInterval:.06 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
 }
 // Keep all three workspace panes usable while letting either divider move freely.
-- (CGFloat)splitView:(NSSplitView*)split constrainMinCoordinate:(CGFloat)proposed ofSubviewAt:(NSInteger)divider{
-    if(split!=self.workspaceSplit||split.subviews.count!=3)return proposed;
-    return divider==0?236:NSMaxX(split.subviews[0].frame)+split.dividerThickness+610;
-}
-- (CGFloat)splitView:(NSSplitView*)split constrainMaxCoordinate:(CGFloat)proposed ofSubviewAt:(NSInteger)divider{
-    if(split!=self.workspaceSplit||split.subviews.count!=3)return proposed;
-    return divider==0?NSMinX(split.subviews[2].frame)-split.dividerThickness-610:NSWidth(split.bounds)-split.dividerThickness-285;
-}
 - (void)layoutWorkspaceLeft:(CGFloat)left right:(CGFloat)right{
-    NSSplitView*split=self.workspaceSplit;if(split.subviews.count!=3)return;
-    CGFloat d=split.dividerThickness,H=NSHeight(split.bounds),available=NSWidth(split.bounds)-d*2;
-    left=std::clamp<CGFloat>(left,236,std::max<CGFloat>(236,available-610-285));
-    right=std::clamp<CGFloat>(right,285,std::max<CGFloat>(285,available-left-610));
+    WorkspaceBody*split=self.workspaceSplit;if(split.subviews.count<5)return;
+    const CGFloat d=10;CGFloat H=NSHeight(split.bounds),available=NSWidth(split.bounds)-2*d;
+    CGFloat scale=std::min<CGFloat>(1,std::max<CGFloat>(.4,available/(236+610+285)));
+    CGFloat lmin=236*scale,rmin=285*scale,cmin=610*scale;
+    left=std::clamp<CGFloat>(left,lmin,std::max(lmin,available-cmin-rmin));
+    right=std::clamp<CGFloat>(right,rmin,std::max(rmin,available-left-cmin));
     CGFloat center=std::max<CGFloat>(1,available-left-right);
-    split.subviews[0].frame=NSMakeRect(0,0,left,H);split.subviews[1].frame=NSMakeRect(left+d,0,center,H);split.subviews[2].frame=NSMakeRect(left+d+center+d,0,right,H);[split setNeedsDisplay:YES];
+    split.subviews[0].frame=NSMakeRect(0,0,left,H);split.subviews[1].frame=NSMakeRect(left+d,0,center,H);split.subviews[2].frame=NSMakeRect(left+d+center+d,0,right,H);
+    self.leftDivider.frame=NSMakeRect(left,0,d,H);self.rightDivider.frame=NSMakeRect(left+d+center,0,d,H);
+    [split.window invalidateCursorRectsForView:self.leftDivider];[split.window invalidateCursorRectsForView:self.rightDivider];
+    [self refreshWorkspaceWidths];
 }
-- (void)splitView:(NSSplitView*)split resizeSubviewsWithOldSize:(NSSize)old{
-    (void)old;if(split!=self.workspaceSplit||split.subviews.count!=3)return;
-    [self layoutWorkspaceLeft:NSWidth(split.subviews[0].frame) right:NSWidth(split.subviews[2].frame)];
+- (void)moveWorkspaceDivider:(NSInteger)divider to:(CGFloat)x{
+    WorkspaceBody*split=self.workspaceSplit;if(split.subviews.count<5)return;
+    CGFloat left=NSWidth(split.subviews[0].frame),right=NSWidth(split.subviews[2].frame),available=NSWidth(split.bounds)-20;
+    CGFloat scale=std::min<CGFloat>(1,std::max<CGFloat>(.4,available/(236+610+285)));
+    if(divider==0)left=std::clamp<CGFloat>(x,236*scale,std::max<CGFloat>(236*scale,available-right-610*scale));
+    else right=std::clamp<CGFloat>(NSWidth(split.bounds)-x-10,285*scale,std::max<CGFloat>(285*scale,available-left-610*scale));
+    [self layoutWorkspaceLeft:left right:right];
 }
-- (void)splitViewDidResizeSubviews:(NSNotification*)note{
-    if(note.object!=self.workspaceSplit)return;
+- (void)refreshWorkspaceWidths{
     NSScrollView*list=self.table.enclosingScrollView;
     if(list){CGFloat w=std::max<CGFloat>(215,list.contentSize.width);self.table.tableColumns.firstObject.width=w;}
     for(NSView*v in @[self.mixPanel,self.humanPanel]){NSScrollView*scroll=(NSScrollView*)v;NSView*doc=scroll.documentView;if(doc){CGFloat oldTop=MAX(0,NSHeight(doc.frame)-NSMaxY(scroll.contentView.bounds));[doc setFrameSize:NSMakeSize(MAX(254,scroll.contentSize.width),NSHeight(doc.frame))];[scroll.contentView scrollToPoint:NSMakePoint(0,MAX(0,NSHeight(doc.frame)-scroll.contentSize.height-oldTop))];[scroll reflectScrolledClipView:scroll.contentView];}}
     [self.mainCanvas resizeRows];
 }
+- (void)rememberWorkspaceWidths{
+    WorkspaceBody*split=self.workspaceSplit;if(split.subviews.count<5)return;
+    [NSUserDefaults.standardUserDefaults setDouble:NSWidth(split.subviews[0].frame) forKey:@"CiapoLeftPaneWidth"];[NSUserDefaults.standardUserDefaults setDouble:NSWidth(split.subviews[2].frame) forKey:@"CiapoRightPaneWidth"];
+}
 - (void)resetWorkspaceWidths:(id)sender{
-    (void)sender;[self layoutWorkspaceLeft:242 right:318];[self splitViewDidResizeSubviews:[NSNotification notificationWithName:NSSplitViewDidResizeSubviewsNotification object:self.workspaceSplit]];
+    (void)sender;[self layoutWorkspaceLeft:242 right:318];[self rememberWorkspaceWidths];
 }
 - (NSSlider*)slider:(NSView*)v title:(NSString*)t y:(CGFloat)y min:(double)mi max:(double)ma value:(double)value tag:(NSInteger)tag{
     CGFloat w=v.bounds.size.width;NSTextField*caption=label(t,NSMakeRect(5,y,w-100,20),12,ink(),NSFontWeightMedium);caption.autoresizingMask=NSViewWidthSizable;[v addSubview:caption];NSTextField *val=label(@"",NSMakeRect(w-96,y,90,20),12,accent(),NSFontWeightMedium);val.alignment=NSTextAlignmentRight;val.autoresizingMask=NSViewMinXMargin;self.values[@(tag)]=val;[v addSubview:val];
@@ -514,10 +548,14 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
 // Exercise real shared project state, selection, optional workspace panels and save.
 - (int)workspaceRegression:(const char*)file{
     [self applicationDidFinishLaunching:nil];NSData*d=[NSData dataWithContentsOfFile:[NSString stringWithUTF8String:file]];if(!d.length)return 3;
-    NSSplitView*split=self.workspaceSplit;if(split.subviews.count!=3)return 13;
-    [self resetWorkspaceWidths:nil];CGFloat initial=NSWidth(split.subviews[0].frame);
-    [split setPosition:initial+45 ofDividerAtIndex:0];if(NSWidth(split.subviews[0].frame)<initial+20||NSWidth(split.subviews[1].frame)<609)return 14;
-    [self resetWorkspaceWidths:nil];CGFloat oldRight=NSWidth(split.subviews[2].frame);[split setPosition:NSMinX(split.subviews[2].frame)-split.dividerThickness-45 ofDividerAtIndex:1];
+    WorkspaceBody*split=self.workspaceSplit;if(split.subviews.count!=5)return 13;
+    // CI may have a small virtual screen: exercise the exact divider callbacks in
+    // a known workspace size, then check both panes and minimum center width.
+    [split setFrameSize:NSMakeSize(1340,NSHeight(split.frame))];[self resetWorkspaceWidths:nil];CGFloat initial=NSWidth(split.subviews[0].frame);
+    self.leftDivider.moved(initial+45);fprintf(stdout,"Workspace left divider: %.0f -> %.0f, center %.0f.\n",initial,NSWidth(split.subviews[0].frame),NSWidth(split.subviews[1].frame));
+    if(NSWidth(split.subviews[0].frame)<initial+20||NSWidth(split.subviews[1].frame)<609)return 14;
+    [self resetWorkspaceWidths:nil];CGFloat oldRight=NSWidth(split.subviews[2].frame);self.rightDivider.moved(NSMinX(self.rightDivider.frame)-45);
+    fprintf(stdout,"Workspace right divider: %.0f -> %.0f, center %.0f.\n",oldRight,NSWidth(split.subviews[2].frame),NSWidth(split.subviews[1].frame));
     if(NSWidth(split.subviews[2].frame)<oldRight+20||NSWidth(split.subviews[1].frame)<609)return 15;
     [self resetWorkspaceWidths:nil];fprintf(stdout,"Workspace: both horizontal dividers resize panes with usable content widths.\n");
     auto bytes=(const uint8_t*)d.bytes;working=read(Bytes(bytes,bytes+d.length));original=working;loaded=YES;self.sourceURL=[NSURL fileURLWithPath:[NSString stringWithUTF8String:file]];[self refreshTracks:-1];[self ensureStrips];[self rebuildGraph];if(!sequenceValid||visibleTracks.size()<2)return 4;
