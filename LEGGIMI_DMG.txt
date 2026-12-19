@@ -1,8 +1,8 @@
-CIAPÒ STUDIO / 0.4
+CIAPÒ STUDIO / 0.5
 Ambiente di composizione MIDI nativo per macOS · Prototipo sperimentale
 
 INSTALLAZIONE
-1. Apri Ciapo_Studio_0.4_Mac.dmg.
+1. Apri Ciapo_Studio_0.5_Mac.dmg.
 2. Trascina Ciapo Studio.app in Applicazioni.
 3. Espelli l'immagine disco e avvia l'app. Puoi sostituire la versione precedente (non modifica i tuoi MIDI).
 Supporta macOS 12+ su Intel e Apple Silicon. Il pacchetto è firmato localmente,
@@ -115,3 +115,26 @@ NOVITÀ 0.4 — COMPOSIZIONE E PROGETTI
   allo spartito. Ripristina note originali torna alla sorgente importata.
 • L'AI vocale richiede ancora API separata; l'allineamento nativo automatico
   dalla registrazione e le tracce audio/VST3 non sono ancora implementati.
+
+NOVITÀ 0.5 · AUDIO EDITION
+• + Audio: importa WAV, AIFF, MP3, M4A e altri formati mono/stereo
+  decodificabili dal Mac. Seleziona inizio o cursore; gli stem mantengono
+  il tempo assoluto e non vengono deformati automaticamente.
+• Arrangiamento: forme d'onda effettive. Seleziona la traccia per volume,
+  pan, mute/solo, EQ, compressore, insert AU. Posizione modifica l'offset
+  in secondi (positivo ritarda, negativo anticipa/taglia l'inizio).
+• REC: registra dal microfono predefinito, con il progetto in riproduzione.
+  Usa cuffie, autorizza il permesso macOS, termina con Stop o Fine REC.
+  L'app non effettua monitoraggio diretto. Verifica e correggi l'offset
+  se il dispositivo introduce latenza. Max 30 minuti per singola ripresa.
+• Mix WAV: esportazione in tempo reale dall'uscita master, PCM 24 bit alla
+  frequenza del dispositivo, due secondi di coda. Non cambiare dispositivo
+  durante l'esportazione; Stop annulla. I plugin devono essere funzionanti.
+• Salvataggio .ciapo incorpora i file audio, massimo 200 MB totali,
+  16 tracce audio e 32 tracce complessive. Non include librerie Kontakt.
+  I progetti MIDI della 0.4 sono leggibili; i nuovi progetti audio richiedono 0.5.
+• Se selezioni una traccia audio e accedi ad Accordi + testo > Voce → AI,
+  usa la traccia selezionata: l'invio avviene solo dopo conferma e chiave API.
+  L'allineamento automatico preciso del cantato non è ancora implementato.
+  Puoi importare LRC/SRT con offset; il testo viene associato alle battute.
+• Supporto AU, non VST3 diretto. Nessun time-stretch, punch-in o monitoraggio.

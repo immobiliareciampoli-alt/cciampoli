@@ -1,7 +1,7 @@
-# Ciapò Studio 0.4
+# Ciapò Studio 0.5 — Audio Edition
 
-Prototipo macOS per composizione e umanizzazione MIDI; mixer multitraccia, strumenti ed effetti Audio Units, EQ e compressore, Score a pentagramma con MusicXML e PDF, leggio con accordi suggeriti e testo editabile. Trascrizione vocale opzionale tramite API OpenAI (chiave dell'utente, conferma esplicita, fatturazione separata; nessun brano viene caricato sul repository).
+Prototipo macOS per composizione MIDI, piano roll, Score, MusicXML e PDF, accordi e testo, mixer multitraccia e Audio Units. Progetti .ciapo con MIDI originale e modificato, mixer, stato AU quando disponibile e supporti audio incorporati.
 
-Novità: creazione di progetti e tracce MIDI vuote, modifica diretta delle note dello score tramite doppio clic, aggiunta/eliminazione di note e annullamento, trasposizione delle tracce melodiche, salvataggio/riapertura del progetto .ciapo con mixer e stato AU quando disponibile. Importazione LRC/SRT con offset e assegnazione alle battute secondo la mappa del tempo MIDI.
+0.5: importazione WAV/AIFF/MP3/M4A mono o stereo, player per traccia con waveform, mix e offset in secondi, registrazione del microfono e bounce WAV 24 bit in tempo reale. Audio non time-stretched, max 200 MB e 16 tracce audio, 32 tracce complessive. Il tempo MIDI e l'audio usano una mappa temporale comune con possibile latenza di dispositivo. Trascrizione OpenAI facoltativa con conferma e API key; testo temporizzato LRC/SRT. Nessun materiale personale viene caricato sul repository.
 
-Build universale Intel e Apple Silicon. Il DMG sperimentale si trova in GitHub Actions dopo la compilazione. Non notarizzato; Kontakt ed effetti vanno installati e verificati sul Mac. VST3 diretto e tracce audio non supportati. Le partiture e gli accordi sono trascrizioni automatiche da revisionare. Non sono incluse le librerie esterne degli strumenti.
+Build universale Intel e Apple Silicon. Il DMG sperimentale si trova in GitHub Actions dopo la compilazione. Non notarizzato; Kontakt ed effetti vanno installati e verificati sul Mac. VST3 diretto non supportato. Le partiture e gli accordi sono trascrizioni automatiche da revisionare.
