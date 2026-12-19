@@ -1,0 +1,63 @@
+name: Build Ciapo Studio for Mac
+on:
+  push:
+    paths:
+      - 'src/**'
+      - 'tests/**'
+      - 'Info.plist'
+      - 'Demo.mid.base64'
+      - '.github/workflows/build-macos.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test MIDI core on macOS
+        run: |
+          xcrun clang++ -std=c++17 -Wall -Wextra -O2 tests/test_midi.cpp -o "${RUNNER_TEMP}/ciapo-tests"
+          "${RUNNER_TEMP}/ciapo-tests"
+      - name: Build universal macOS app
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p 'build/Ciapo Studio.app/Contents/MacOS' 'build/Ciapo Studio.app/Contents/Resources'
+          cp Info.plist 'build/Ciapo Studio.app/Contents/Info.plist'
+          base64 -D -i Demo.mid.base64 -o 'build/Ciapo Studio.app/Contents/Resources/Demo.mid'
+          xcrun clang++ -std=c++17 -O2 -Wall -Wextra -arch arm64 -arch x86_64 \
+            -fobjc-arc -fblocks -mmacosx-version-min=12.0 \
+            src/Main.mm -framework Cocoa -framework QuartzCore -framework AVFoundation \
+            -framework AudioToolbox -framework AudioUnit -framework CoreAudioKit \
+            -o 'build/Ciapo Studio.app/Contents/MacOS/CiapoStudio'
+          lipo -verify_arch arm64 x86_64 'build/Ciapo Studio.app/Contents/MacOS/CiapoStudio'
+          codesign --force --sign - 'build/Ciapo Studio.app'
+          codesign --verify --strict --verbose=2 'build/Ciapo Studio.app'
+          plutil -lint 'build/Ciapo Studio.app/Contents/Info.plist'
+      - name: Package verified app as DMG
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p staging release
+          ditto 'build/Ciapo Studio.app' 'staging/Ciapo Studio.app'
+          ln -s /Applications staging/Applications
+          cp LEGGIMI_DMG.txt staging/LEGGIMI.txt
+          hdiutil create -volname 'Ciapo Studio' -srcfolder staging -ov -format UDZO 'release/Ciapo_Studio_0.1_Mac.dmg'
+          hdiutil verify 'release/Ciapo_Studio_0.1_Mac.dmg'
+          mkdir -p "${RUNNER_TEMP}/ciapo-dmg"
+          hdiutil attach 'release/Ciapo_Studio_0.1_Mac.dmg' -readonly -nobrowse -mountpoint "${RUNNER_TEMP}/ciapo-dmg"
+          trap 'hdiutil detach "${RUNNER_TEMP}/ciapo-dmg"' EXIT
+          test -x "${RUNNER_TEMP}/ciapo-dmg/Ciapo Studio.app/Contents/MacOS/CiapoStudio"
+          codesign --verify --strict --verbose=2 "${RUNNER_TEMP}/ciapo-dmg/Ciapo Studio.app"
+          lipo -verify_arch arm64 x86_64 "${RUNNER_TEMP}/ciapo-dmg/Ciapo Studio.app/Contents/MacOS/CiapoStudio"
+          test -L "${RUNNER_TEMP}/ciapo-dmg/Applications"
+          shasum -a 256 'release/Ciapo_Studio_0.1_Mac.dmg'
+      - name: Upload DMG
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ciapo-Studio-Mac-DMG
+          path: release/Ciapo_Studio_0.1_Mac.dmg
+          if-no-files-found: error
+          retention-days: 7
