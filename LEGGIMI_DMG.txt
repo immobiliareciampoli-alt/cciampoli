@@ -1,10 +1,10 @@
-CIAPÒ STUDIO / 0.3
+CIAPÒ STUDIO / 0.4
 Ambiente di composizione MIDI nativo per macOS · Prototipo sperimentale
 
 INSTALLAZIONE
-1. Apri Ciapo_Studio_0.3_Mac.dmg.
+1. Apri Ciapo_Studio_0.4_Mac.dmg.
 2. Trascina Ciapo Studio.app in Applicazioni.
-3. Espelli l'immagine disco e avvia l'app. Puoi sostituire la 0.1 (non modifica i tuoi MIDI).
+3. Espelli l'immagine disco e avvia l'app. Puoi sostituire la versione precedente (non modifica i tuoi MIDI).
 Supporta macOS 12+ su Intel e Apple Silicon. Il pacchetto è firmato localmente,
 non notarizzato da Apple: macOS può richiedere un'autorizzazione di sicurezza.
 
@@ -93,3 +93,25 @@ NOVITÀ 0.3 · SCORE E ACCORDI + TESTO
 - Il PDF e MusicXML sono verificati in CI con una demo originale. Il
   look, la leggibilità e la resa delle partiture dense vanno provati
   con i tuoi MIDI. Rimangono le limitazioni della versione 0.2.
+
+NOVITÀ 0.4 — COMPOSIZIONE E PROGETTI
+• File > Nuovo progetto: crea un MIDI vuoto con titolo e tempo. Puoi poi
+  aggiungere altre tracce via MIDI.
+• Score: doppio clic su una nota per cambiare altezza, posizione, durata,
+  dinamica o canale; Elimina nota. Doppio clic sulla battuta vuota oppure
+  ＋ Nota per inserire. La modifica agisce sulle note MIDI effettive.
+• Trasponi: da -12 a +12 semitoni, traccia selezionata o brano intero.
+  Percussioni escluse. Le correzioni manuali degli accordi sono sostituite
+  dalla nuova analisi; il testo rimane. Cmd+Z annulla le modifiche MIDI.
+• File > Salva progetto (Cmd+S): salva un file .ciapo con MIDI originale e
+  modificato, mix/route, accordi, testo e impostazioni della vista.
+  Per i plug-in AU si conserva lo stato quando il plug-in lo espone.
+  Campioni e librerie Kontakt non sono copiati; devono essere già presenti.
+  File > Apri progetto (Cmd+O) per riaprire il lavoro.
+• Accordi + testo > Testo con tempi: importa LRC/SRT e assegna le righe alle
+  battute secondo i timestamp, compresi i cambi di tempo MIDI. Offset
+  opzionale ± secondi; rivedere il risultato prima di applicarlo.
+• Humanize ora lavora sulle note correnti, quindi conserva le modifiche
+  allo spartito. Ripristina note originali torna alla sorgente importata.
+• L'AI vocale richiede ancora API separata; l'allineamento nativo automatico
+  dalla registrazione e le tracce audio/VST3 non sono ancora implementati.

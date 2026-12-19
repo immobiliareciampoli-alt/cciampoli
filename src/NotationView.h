@@ -17,6 +17,9 @@ static const CGFloat PAGE_W=842,PAGE_H=595;
 @property(nonatomic) double beat;
 @property(nonatomic,copy) void(^seek)(double);
 @property(nonatomic,copy) void(^editBar)(NSInteger);
+@property(nonatomic,copy) void(^editNote)(Unit,int,BOOL);
+@property(nonatomic,assign) NSInteger selectedPitch;
+@property(nonatomic,assign) Unit selectedAt;
 - (NSInteger)pageCount;
 - (NSInteger)barsPerPage;
 - (NSInteger)pageForBeat:(double)beat;
@@ -55,7 +58,7 @@ static const CGFloat PAGE_W=842,PAGE_H=595;
     CGFloat extremeY=y+32-(up?di.back()-base:di.front()-base)*4,oppositeY=y+32-(up?di.front()-base:di.back()-base)*4;CGFloat stemX=x+(up?4.8:-4.8);int prev=-999;
     for(size_t j=0;j<s.pitches.size();j++){auto pitch=spelling(s.pitches[j],b.key.fifths);int d=di[j]-base;CGFloat yy=y+32-d*4;CGFloat xx=x+(d==prev+1?(up?-6:6):0);prev=d;[[NSColor blackColor]setStroke];[[NSColor blackColor]setFill];
         for(int k=-2;k>=d;k-=2)scoreLine(xx-7,y+32-k*4,xx+7,y+32-k*4,.85);for(int k=10;k<=d;k+=2)scoreLine(xx-7,y+32-k*4,xx+7,y+32-k*4,.85);
-        NSBezierPath*head=[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(xx-4.9,yy-3.1,9.8,6.2)];head.lineWidth=1.3;if(s.base>=16)[head stroke];else[head fill];
+        NSBezierPath*head=[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(xx-4.9,yy-3.1,9.8,6.2)];head.lineWidth=1.3;if(!self.printMode&&self.selectedPitch==s.pitches[j]&&self.selectedAt==b.start+s.at){[rgb(16,123,97)setFill];[rgb(16,123,97)setStroke];}if(s.base>=16)[head stroke];else[head fill];[[NSColor blackColor]setFill];[[NSColor blackColor]setStroke];
         int prevAlter=acc.count(di[j])?acc[di[j]]:keyAlter(pitch.step,b.key.fifths);if(prevAlter!=pitch.alter){NSString*a=pitch.alter==1?@"♯":pitch.alter==-1?@"♭":@"♮";scoreText(a,xx-17,yy-11,14);acc[di[j]]=pitch.alter;}
         if(s.dot)[[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(xx+8,yy-1,2.5,2.5)]fill];
         if(s.tieIn||s.tieOut){NSBezierPath*tie=[NSBezierPath bezierPath];tie.lineWidth=.9;CGFloat ty=yy+(up?6:-6);if(s.tieOut){[tie moveToPoint:NSMakePoint(xx+4,ty)];[tie curveToPoint:NSMakePoint(xx+17,ty)controlPoint1:NSMakePoint(xx+7,ty+(up?4:-4))controlPoint2:NSMakePoint(xx+14,ty+(up?4:-4))];[tie stroke];}if(s.tieIn){[tie removeAllPoints];[tie moveToPoint:NSMakePoint(xx-16,ty)];[tie curveToPoint:NSMakePoint(xx-5,ty)controlPoint1:NSMakePoint(xx-13,ty+(up?4:-4))controlPoint2:NSMakePoint(xx-8,ty+(up?4:-4))];[tie stroke];}}
@@ -79,7 +82,23 @@ static const CGFloat PAGE_W=842,PAGE_H=595;
         }
     }}
 - (void)mouseDown:(NSEvent*)e{if(![self barCount])return;NSPoint point=[self convertPoint:e.locationInWindow fromView:nil];NSRect page=[self paperInView];if(!NSPointInRect(point,page))return;CGFloat z=page.size.width/PAGE_W,x=(point.x-page.origin.x)/z,y=(point.y-page.origin.y)/z;NSInteger idx=-1;if(self.lead){int row=(int)floor((y-86)/78),col=x>=PAGE_W/2?1:0;if(row>=0&&row<6&&x>=35&&x<PAGE_W-35)idx=self.page*12+row*2+col;}else{CGFloat rowH=self.part->staves==2?158:95;int row=(int)floor((y-86)/rowH);if(row>=0&&row<[self systemsPerPage]&&x>=35&&x<PAGE_W-35){NSInteger begin=self.page*[self barsPerPage]+row*[self barsPerSystem],end=std::min<NSInteger>(begin+[self barsPerSystem],[self barCount]);idx=begin;double total=0;std::vector<double>w;for(NSInteger i=begin;i<end;i++){std::set<Unit>o;for(auto&s:self.part->symbols[i])if(!s.rest)o.insert(s.at);w.push_back(1+.065*o.size());total+=w.back();}CGFloat pos=71;for(NSInteger i=begin;i<end;i++){pos+=(PAGE_W-35-71)*w[i-begin]/total;idx=i;if(x<pos)break;}}}
-    if(idx<0||idx>=[self barCount])return;if(self.lead&&e.clickCount>=2&&self.editBar){self.editBar(idx);return;}auto bar=self.lead?(*self.chart)[idx].measure:self.part->measures[idx];if(self.seek)self.seek((double)bar.start/DIV);}
-- (NSData*)pdfData{if(![self barCount])return nil;PDFDocument*pdf=[PDFDocument new];NotationView*copy=[[NotationView alloc]initWithFrame:NSMakeRect(0,0,PAGE_W,PAGE_H)];copy.part=self.part;copy.chart=self.chart;copy.chordEdits=self.chordEdits;copy.lyrics=self.lyrics;copy.songTitle=self.songTitle;copy.lead=self.lead;copy.printMode=YES;copy.beat=-100;
+    if(idx<0||idx>=[self barCount])return;if(self.lead&&e.clickCount>=2&&self.editBar){self.editBar(idx);return;}
+    if(!self.lead&&self.editNote&&e.clickCount>=2){
+        Part&p=*self.part;NSInteger per=[self barsPerSystem],row=(idx-self.page*[self barsPerPage])/per;
+        NSInteger begin=self.page*[self barsPerPage]+row*per,end=std::min<NSInteger>(begin+per,p.measures.size());
+        CGFloat top=98+row*(p.staves==2?158:95),xx=71;std::vector<double>w;double total=0;
+        for(NSInteger i=begin;i<end;i++){std::set<Unit>o;for(auto&s:p.symbols[i])if(!s.rest)o.insert(s.at);w.push_back(1+.065*o.size());total+=w.back();}
+        double best=1e9;Unit hitAt=0;int hitPitch=-1;
+        for(NSInteger i=begin;i<end;i++){auto&b=p.measures[i];CGFloat bw=(PAGE_W-35-71)*w[i-begin]/total;BOOL key=i==begin||!(b.key==p.measures[i-1].key),meter=i==begin||!(b.meter==p.measures[i-1].meter);CGFloat pad=10+(key?std::abs(b.key.fifths)*9+3:0)+(meter?22:0);
+            for(auto&s:p.symbols[i])if(!s.rest&&!s.pitches.empty()){CGFloat nx=xx+pad+8+(bw-pad-18)*((double)s.at/b.len);int base=p.bass||s.staff==1?18:30;int prev=-999;double avg=0;for(int pitch:s.pitches)avg+=spelling(pitch,b.key.fifths).diatonic();avg/=s.pitches.size();BOOL up=s.voice==0?avg<base+4:s.voice%2==0;
+                for(int pitch:s.pitches){int d=spelling(pitch,b.key.fifths).diatonic()-base;CGFloat ny=top+s.staff*68+32-d*4,px=nx+(d==prev+1?(up?-6:6):0);prev=d;double dist=pow((x-px)/9.,2)+pow((y-ny)/5.,2);if(dist<best){best=dist;hitPitch=pitch;hitAt=b.start+s.at;}}
+            }
+            if(i==idx&&best>1.8){hitAt=b.start+std::clamp<Unit>(llround((x-xx-pad-8)/std::max<CGFloat>(1,bw-pad-18)*b.len),0,b.len-1);}
+            xx+=bw;
+        }
+        if(best<=1.8){self.selectedPitch=hitPitch;self.selectedAt=hitAt;[self setNeedsDisplay:YES];self.editNote(hitAt,hitPitch,NO);}else self.editNote(p.measures[idx].start,-1,YES);return;
+    }
+    auto bar=self.lead?(*self.chart)[idx].measure:self.part->measures[idx];if(self.seek)self.seek((double)bar.start/DIV);}
+- (NSData*)pdfData{if(![self barCount])return nil;PDFDocument*pdf=[PDFDocument new];NotationView*copy=[[NotationView alloc]initWithFrame:NSMakeRect(0,0,PAGE_W,PAGE_H)];copy.part=self.part;copy.chart=self.chart;copy.chordEdits=self.chordEdits;copy.lyrics=self.lyrics;copy.songTitle=self.songTitle;copy.lead=self.lead;copy.printMode=YES;copy.beat=-100;copy.selectedPitch=-1;
     for(NSInteger i=0;i<[copy pageCount];i++){copy.page=i;NSData*d=[copy dataWithPDFInsideRect:copy.bounds];PDFDocument*one=[[PDFDocument alloc]initWithData:d];PDFPage*p=[one pageAtIndex:0];if(!p)return nil;[pdf insertPage:p atIndex:pdf.pageCount];}return [pdf dataRepresentation];}
 @end
