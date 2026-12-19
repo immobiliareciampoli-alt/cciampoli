@@ -1,8 +1,8 @@
-CIAPÒ STUDIO / 0.7
+CIAPÒ STUDIO / 0.8
 Ambiente di composizione MIDI nativo per macOS · Prototipo sperimentale
 
 INSTALLAZIONE
-1. Apri Ciapo_Studio_0.7_Mac.dmg.
+1. Apri Ciapo_Studio_0.8_Mac.dmg.
 2. Trascina Ciapo Studio.app in Applicazioni.
 3. Espelli l'immagine disco e avvia l'app. Puoi sostituire la versione precedente (non modifica i tuoi MIDI).
 Supporta macOS 12+ su Intel e Apple Silicon. Il pacchetto è firmato localmente,
@@ -174,3 +174,24 @@ NOVITÀ 0.7 – MIXER & FX STABILITY
 - Test di regressione con PCM renderizzato: solo/mute, bypass e effetto
   udibile di EQ, compressore, insert, fader. I plugin di terze parti vanno
   comunque verificati sul Mac, con le relative librerie e preset.
+
+NOVITÀ 0.8 – TRACK MIXER & DRAG EDITION
+- Sotto ogni traccia: Volume, Pan, Mute (M), Solo (S), FX. Il menu FX
+  aggiunge EQ, compressore o qualsiasi AU compatibile; apre, bypassa,
+  riordina o rimuove i singoli insert. Le catene sono salvate nel progetto.
+- L'apertura o bypass di un editor non ferma il trasporto. Quando la
+  nuova topologia richiede un riavvio del grafo, riparte automaticamente
+  dalla posizione raggiunta. Possibile breve interruzione durante la modifica.
+- Cmd+Z conserva la traccia selezionata.
+- Trascina file audio dal Finder nella timeline, alla posizione desiderata;
+  sullo sfondo crea una traccia, su una corsia audio unisce il nuovo media.
+  Trascina una forma d'onda per spostarla nel tempo o tra corsie audio.
+  Shift+trascina seleziona un intervallo, Option disattiva lo snap.
+  I trasferimenti sono non distruttivi sugli originali, con conferma
+  per le sovrapposizioni e annullamento dell'ultima modifica.
+- REG crea stereo quando il dispositivo lo consente; se l'ingresso è mono
+  viene mantenuto il segnale con due canali uguali (dual mono).
+- I progetti 0.8 sono formato 4; possono leggere i precedenti. Per tornare
+  alla versione 0.7 conserva una copia del progetto precedente.
+- Limiti esistenti: 32 tracce, 16 audio, 200 MB totali. Le catene FX dipendono
+  da compatibilità, memoria e capacità del Mac.

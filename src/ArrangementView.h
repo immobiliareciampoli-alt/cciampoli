@@ -18,6 +18,8 @@
 @property(nonatomic,copy) void(^rangeChanged)(void);
 @property(nonatomic,copy) void(^splitAt)(double);
 @property(nonatomic,copy) NSMenu*(^regionMenu)(NSInteger);
+@property(nonatomic,copy) void(^dropFiles)(NSArray<NSURL*>*,double,NSInteger);
+@property(nonatomic,copy) void(^moveAudioRegion)(NSInteger,NSInteger,double,double,double);
 - (void)resetView;
 - (void)resizeRows;
 - (void)resizeSelected:(CGFloat)delta;
@@ -27,12 +29,13 @@
 - (BOOL)hasRange;
 @end
 @implementation Canvas {
-    BOOL _dragging,_resizing,_moved;
+    BOOL _dragging,_resizing,_moved,_movingAudio;
+    NSInteger _moveSource,_moveTarget;double _moveStart,_moveEnd,_moveDestination;
     NSInteger _resizeTrack;
     CGFloat _initialY,_initialHeight,_pointerX;
     double _anchorBeat;
 }
-- (instancetype)initWithFrame:(NSRect)f{if((self=[super initWithFrame:f])){_heights=[NSMutableDictionary dictionary];_zoom=1;_track=-1;_selectionTrack=-1;}return self;}
+- (instancetype)initWithFrame:(NSRect)f{if((self=[super initWithFrame:f])){_heights=[NSMutableDictionary dictionary];_zoom=1;_track=-1;_selectionTrack=-1;[self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];}return self;}
 - (BOOL)isFlipped{return YES;}
 - (BOOL)acceptsFirstResponder{return YES;}
 - (void)resetView{[self.heights removeAllObjects];self.zoom=1;self.originBeat=0;self.selectionTrack=-1;self.selectionStart=self.selectionEnd=0;[self resizeRows];}
@@ -101,6 +104,16 @@
     if(sx>24){for(double b=ceil(self.originBeat);b<self.originBeat+[self span];b+=1){if(fmod(b,4.)==0)continue;[[rgb(92,105,117) colorWithAlphaComponent:.16]setFill];NSRectFillUsingOperation(NSMakeRect([self xBeat:b],top,.5,h-top),NSCompositingOperationSourceOver);}}
     CGFloat px=[self xBeat:self.beat];if(px>=l&&px<=w){[rgb(245,184,108)setFill];NSRectFill(NSMakeRect(px,top-5,1.6,h-top+5));}
 }
+- (NSArray<NSURL*>*)dragURLs:(id<NSDraggingInfo>)sender{
+    return [sender.draggingPasteboard readObjectsForClasses:@[[NSURL class]] options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}]?:@[];
+}
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)sender{return self.dropFiles&&[self dragURLs:sender].count?NSDragOperationCopy:NSDragOperationNone;}
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender{return [self draggingEntered:sender];}
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)sender{
+    NSArray<NSURL*>*urls=[self dragURLs:sender];if(!self.dropFiles||!urls.count)return NO;
+    NSPoint p=[self convertPoint:sender.draggingLocation fromView:nil];double b=self.midi?[self beatAt:p.x snap:YES]:0;
+    self.dropFiles(urls,b,[self rowAt:p.y edge:NULL]);return YES;
+}
 - (void)mouseDown:(NSEvent*)e{
     if(!self.midi)return;[self.window makeFirstResponder:self];NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];BOOL edge=NO;NSInteger idx=[self rowAt:p.y edge:&edge];if(idx>=0&&self.selectTrack)self.selectTrack(idx);
     if(self.overview&&edge&&idx>=0){_resizing=YES;_resizeTrack=idx;_initialY=p.y;_initialHeight=[self rowHeight:idx count:([self rows]).size()];return;}
@@ -109,9 +122,22 @@
     if(e.clickCount>=2){double a=0,z=[self totalBeats];AudioClip*c=self.clips[@(idx)];if(c){TempoClock clock(*self.midi);double sec=clock.seconds(b);BOOL found=NO;for(auto&r:c->regions)if(sec>=r.at&&sec<r.end(c.file.processingFormat.sampleRate)){a=clock.beat(std::max(0.,r.at));z=clock.beat(r.end(c.file.processingFormat.sampleRate));found=YES;break;}if(!found){[self clearRange];return;}}
         else{auto bounds=ciapo::region::boundaries(self.midi->tracks[idx]);Tick tick=llround(b*self.midi->ppq);auto next=std::upper_bound(bounds.begin(),bounds.end(),tick);if(next==bounds.end()||next==bounds.begin()){[self clearRange];return;}a=(double)*std::prev(next)/self.midi->ppq;z=(double)*next/self.midi->ppq;}
         self.selectionTrack=idx;self.selectionStart=a;self.selectionEnd=z;if(self.rangeChanged)self.rangeChanged();[self setNeedsDisplay:YES];return;}
+    if(self.moveAudioRegion&&self.clips[@(idx)]&&!(e.modifierFlags&NSEventModifierFlagShift)){
+        AudioClip*c=self.clips[@(idx)];TempoClock clock(*self.midi);double sec=clock.seconds(b);
+        for(auto&r:c->regions)if(sec>=r.at&&sec<r.end(c.file.processingFormat.sampleRate)){
+            _movingAudio=YES;_moved=NO;_moveSource=idx;_moveTarget=idx;_moveStart=clock.beat(std::max(0.,r.at));_moveEnd=clock.beat(r.end(c.file.processingFormat.sampleRate));_moveDestination=_moveStart;_anchorBeat=b;_pointerX=p.x;
+            self.selectionTrack=idx;self.selectionStart=_moveStart;self.selectionEnd=_moveEnd;if(self.rangeChanged)self.rangeChanged();[self setNeedsDisplay:YES];return;
+        }
+    }
     _dragging=YES;_moved=NO;_pointerX=p.x;_anchorBeat=b;self.selectionTrack=idx;self.selectionStart=b;self.selectionEnd=b;if(self.rangeChanged)self.rangeChanged();
 }
-- (void)mouseDragged:(NSEvent*)e{NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];if(_resizing){self.heights[@(_resizeTrack)]=@(std::clamp<CGFloat>(_initialHeight+p.y-_initialY,44,340));[self resizeRows];[self.window invalidateCursorRectsForView:self];return;}if(!_dragging)return;if(fabs(p.x-_pointerX)>3)_moved=YES;self.selectionEnd=[self beatAt:p.x snap:!(e.modifierFlags&NSEventModifierFlagOption)];if(self.rangeChanged)self.rangeChanged();[self setNeedsDisplay:YES];}
-- (void)mouseUp:(NSEvent*)e{(void)e;if(_resizing){_resizing=NO;return;}if(!_dragging)return;_dragging=NO;if(!_moved||![self hasRange]){[self clearRange];if(self.seek)self.seek(_anchorBeat);}else if(self.rangeChanged)self.rangeChanged();}
+- (void)mouseDragged:(NSEvent*)e{NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];if(_movingAudio){
+    if(fabs(p.x-_pointerX)>3)_moved=YES;
+    _moveTarget=[self rowAt:p.y edge:NULL];double beat=[self beatAt:p.x snap:!(e.modifierFlags&NSEventModifierFlagOption)];
+    _moveDestination=std::max(0.,_moveStart+beat-_anchorBeat);
+    self.selectionTrack=_moveTarget>=0?_moveTarget:_moveSource;self.selectionStart=_moveDestination;self.selectionEnd=_moveDestination+_moveEnd-_moveStart;
+    if(self.rangeChanged)self.rangeChanged();[self setNeedsDisplay:YES];return;
+    }if(_resizing){self.heights[@(_resizeTrack)]=@(std::clamp<CGFloat>(_initialHeight+p.y-_initialY,44,340));[self resizeRows];[self.window invalidateCursorRectsForView:self];return;}if(!_dragging)return;if(fabs(p.x-_pointerX)>3)_moved=YES;self.selectionEnd=[self beatAt:p.x snap:!(e.modifierFlags&NSEventModifierFlagOption)];if(self.rangeChanged)self.rangeChanged();[self setNeedsDisplay:YES];}
+- (void)mouseUp:(NSEvent*)e{(void)e;if(_movingAudio){_movingAudio=NO;if(_moved&&self.moveAudioRegion)self.moveAudioRegion(_moveSource,_moveTarget,_moveStart,_moveEnd,_moveDestination);else{[self clearRange];if(self.seek)self.seek(_anchorBeat);}return;}if(_resizing){_resizing=NO;return;}if(!_dragging)return;_dragging=NO;if(!_moved||![self hasRange]){[self clearRange];if(self.seek)self.seek(_anchorBeat);}else if(self.rangeChanged)self.rangeChanged();}
 - (NSMenu*)menuForEvent:(NSEvent*)e{NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];NSInteger idx=[self rowAt:p.y edge:NULL];if(idx>=0&&self.selectTrack)self.selectTrack(idx);if(idx>=0&&self.selectionTrack!=idx)[self clearRange];return self.regionMenu?self.regionMenu(idx):nil;}
 @end

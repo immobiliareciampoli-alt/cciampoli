@@ -55,10 +55,56 @@ static NSString* audioSuffix(NSURL*u){NSString*s=u.pathExtension.lowercaseString
 }
 
 @end
+// A mono microphone still yields an editable stereo file (dual mono). Real stereo
+// is preserved when the input device supplies two distinct channels.
+static NSURL* stereoVoiceFile(NSURL*url,NSError**error){
+    AVAudioFile*inFile=[[AVAudioFile alloc]initForReading:url commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:error];
+    if(!inFile)return nil;if(inFile.processingFormat.channelCount==2)return url;if(inFile.processingFormat.channelCount!=1)return nil;
+    double rate=inFile.processingFormat.sampleRate;AVAudioFormat*fmt=[[AVAudioFormat alloc]initStandardFormatWithSampleRate:rate channels:2];
+    NSURL*outURL=mediaTemp(@"wav");NSDictionary*settings=@{AVFormatIDKey:@(kAudioFormatLinearPCM),AVSampleRateKey:@(rate),AVNumberOfChannelsKey:@2,AVLinearPCMBitDepthKey:@16,AVLinearPCMIsFloatKey:@NO};
+    AVAudioFile*outFile=[[AVAudioFile alloc]initForWriting:outURL settings:settings commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:error];
+    if(!outFile)return nil;
+    AVAudioPCMBuffer*a=[[AVAudioPCMBuffer alloc]initWithPCMFormat:inFile.processingFormat frameCapacity:4096],*b=[[AVAudioPCMBuffer alloc]initWithPCMFormat:fmt frameCapacity:4096];BOOL ok=YES;
+    while(inFile.framePosition<inFile.length){if(![inFile readIntoBuffer:a error:error]){ok=NO;break;}if(!a.frameLength)break;b.frameLength=a.frameLength;for(int c=0;c<2;c++)memcpy(b.floatChannelData[c],a.floatChannelData[0],a.frameLength*sizeof(float));if(![outFile writeFromBuffer:b error:error]){ok=NO;break;}}
+    outFile=nil;if(!ok){[[NSFileManager defaultManager]removeItemAtURL:outURL error:NULL];return nil;}return outURL;
+}
 static AudioClip* copyClip(NSURL*source,NSString*name,double offset,NSError**error){
     NSNumber*size=nil;[source getResourceValue:&size forKey:NSURLFileSizeKey error:error];if(!size||!size.unsignedIntegerValue||size.unsignedIntegerValue>AUDIO_CAP)return nil;
     NSURL*dest=mediaTemp(audioSuffix(source));if(![[NSFileManager defaultManager]copyItemAtURL:source toURL:dest error:error])return nil;
     AudioClip*c=[[AudioClip alloc]initWithManagedURL:dest name:name start:offset error:error];if(!c)[[NSFileManager defaultManager]removeItemAtURL:dest error:NULL];return c;
+}
+// Merge distinct media into a managed stereo carrier without modifying original files.
+// Destination sample indices remain unchanged; incoming slices receive new offsets.
+static BOOL appendAudioFrames(AVAudioFile*inFile,AVAudioFile*outFile,int64_t first,int64_t frames,AVAudioFormat*fmt,NSError**error){
+    inFile.framePosition=first;AVAudioPCMBuffer*input=[[AVAudioPCMBuffer alloc]initWithPCMFormat:inFile.processingFormat frameCapacity:4096];
+    AVAudioPCMBuffer*out=[[AVAudioPCMBuffer alloc]initWithPCMFormat:fmt frameCapacity:4096];int64_t left=frames;
+    if(fabs(inFile.processingFormat.sampleRate-fmt.sampleRate)<.01){
+        while(left>0){AVAudioFrameCount n=(AVAudioFrameCount)std::min<int64_t>(4096,left);if(![inFile readIntoBuffer:input frameCount:n error:error]||!input.frameLength)return NO;out.frameLength=input.frameLength;for(int ch=0;ch<2;ch++)memcpy(out.floatChannelData[ch],input.floatChannelData[std::min<int>(ch,inFile.processingFormat.channelCount-1)],out.frameLength*sizeof(float));if(![outFile writeFromBuffer:out error:error])return NO;left-=input.frameLength;}return YES;
+    }
+    AVAudioConverter*converter=[[AVAudioConverter alloc]initFromFormat:inFile.processingFormat toFormat:fmt];if(!converter)return NO;
+    __block int64_t remain=frames;__block BOOL failed=NO;AVAudioConverterInputBlock block=^AVAudioBuffer*(AVAudioPacketCount packets,AVAudioConverterInputStatus*status){
+        if(remain<=0){*status=AVAudioConverterInputStatus_EndOfStream;return nil;}
+        AVAudioFrameCount n=(AVAudioFrameCount)std::min<int64_t>(std::min<AVAudioPacketCount>(4096,packets),remain);NSError*e=nil;
+        if(!n||![inFile readIntoBuffer:input frameCount:n error:&e]||!input.frameLength){failed=YES;*status=AVAudioConverterInputStatus_EndOfStream;return nil;}
+        remain-=input.frameLength;*status=AVAudioConverterInputStatus_HaveData;return input;
+    };
+    int idle=0;while(!failed&&idle<4){out.frameLength=0;AVAudioConverterOutputStatus status=[converter convertToBuffer:out error:error withInputFromBlock:block];if(status==AVAudioConverterOutputStatus_Error)return NO;if(out.frameLength){if(![outFile writeFromBuffer:out error:error])return NO;idle=0;}else idle++;if(status==AVAudioConverterOutputStatus_EndOfStream)return !failed&&remain==0;}
+    return NO;
+}
+static AudioClip* mergeAudioMedia(AudioClip*target,AudioClip*source,const ciapo::region::AudioRegions&slice,double at,double length,NSUInteger budget,NSError**error){
+    if(!target||!source||slice.empty()||length<=0)return nil;
+    double rate=target.file.processingFormat.sampleRate,srcRate=source.file.processingFormat.sampleRate;
+    int64_t estimated=target.file.length;for(auto&r:slice)estimated+=llround(r.count*rate/srcRate)+4096;
+    if(estimated<=0||estimated>(int64_t)(budget>4096?(budget-4096)/6:0))return nil;
+    AVAudioFormat*fmt=[[AVAudioFormat alloc]initStandardFormatWithSampleRate:rate channels:2];NSURL*url=mediaTemp(@"wav");
+    NSDictionary*settings=@{AVFormatIDKey:@(kAudioFormatLinearPCM),AVSampleRateKey:@(rate),AVNumberOfChannelsKey:@2,AVLinearPCMBitDepthKey:@24,AVLinearPCMIsFloatKey:@NO};
+    AVAudioFile*out=[[AVAudioFile alloc]initForWriting:url settings:settings commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:error];if(!out)return nil;
+    BOOL ok=appendAudioFrames(target.file,out,0,target.file.length,fmt,error);
+    auto regions=ciapo::region::eraseAudio(target->regions,at,at+length,rate);
+    if(ok)for(auto&r:slice){int64_t frame=out.framePosition;if(!appendAudioFrames(source.file,out,r.first,r.count,fmt,error)){ok=NO;break;}int64_t count=out.framePosition-frame;if(count<=0){ok=NO;break;}regions.push_back({at+r.at,frame,count});}
+    out=nil;if(!ok){[[NSFileManager defaultManager]removeItemAtURL:url error:NULL];return nil;}
+    AudioClip*c=[[AudioClip alloc]initWithManagedURL:url name:target.name start:0 error:error];
+    if(!c||c.byteSize>budget)return nil;ciapo::region::validate(regions,c.file.length,rate);c->regions=std::move(regions);return c;
 }
 static NSDictionary* audioRecords(NSDictionary<NSNumber*,AudioClip*>*clips){
     NSMutableDictionary*result=[NSMutableDictionary dictionary];NSUInteger total=0;for(NSNumber*i in clips){AudioClip*c=clips[i];NSData*d=[NSData dataWithContentsOfURL:c.url options:NSDataReadingMappedIfSafe error:NULL];if(!d.length||d.length>AUDIO_CAP-total)throw std::runtime_error("Supporti audio troppo grandi o mancanti (massimo 200 MB per progetto)");total+=d.length;NSMutableArray*regions=[NSMutableArray array];for(auto&r:c->regions)[regions addObject:@{@"at":@(r.at),@"first":@(r.first),@"count":@(r.count)}];result[i.stringValue]=@{@"data":d,@"name":c.name,@"ext":audioSuffix(c.url),@"start":@(c.startSeconds),@"regions":regions};}return result;

@@ -9,7 +9,8 @@ static NSDictionary* unitRecord(AVAudioUnit*u){
     return r;
 }
 static NSDictionary* stripRecord(ChannelStrip*s,const Track&t){
-    return @{@"route":@(t.route),@"muted":@(t.muted),@"solo":@(s.solo),@"gain":@(s.gainDB),@"pan":@(s.pan),@"low":@(s.low),@"mid":@(s.mid),@"high":@(s.high),@"threshold":@(s.threshold),@"headroom":@(s.headroom),@"makeup":@(s.makeup),@"attack":@(s.attack),@"release":@(s.releaseTime),@"eq":@(s.eqOn),@"comp":@(s.compOn),@"insertOn":@(s.insertOn),@"instrument":unitRecord(s.instrument),@"insert":unitRecord(s.insert)};
+    NSMutableArray*fx=[NSMutableArray array];for(NSUInteger i=0;i<s.fx.count;i++)[fx addObject:@{@"unit":unitRecord(s.fx[i]),@"enabled":s.fxEnabled[i]}];
+    return @{@"fx":fx,@"route":@(t.route),@"muted":@(t.muted),@"solo":@(s.solo),@"gain":@(s.gainDB),@"pan":@(s.pan),@"low":@(s.low),@"mid":@(s.mid),@"high":@(s.high),@"threshold":@(s.threshold),@"headroom":@(s.headroom),@"makeup":@(s.makeup),@"attack":@(s.attack),@"release":@(s.releaseTime),@"eq":@(s.eqOn),@"comp":@(s.compOn),@"insertOn":@(s.insertOn),@"instrument":unitRecord(s.instrument),@"insert":unitRecord(s.insert)};
 }
 static double projectNumber(NSDictionary*d,NSString*k,double def,double lo,double hi){id v=d[k];if(![v isKindOfClass:[NSNumber class]]||!std::isfinite([v doubleValue]))return def;return std::clamp([v doubleValue],lo,hi);}
 static void applyStripRecord(ChannelStrip*s,Track&t,NSDictionary*r){
@@ -20,13 +21,13 @@ static void applyStripRecord(ChannelStrip*s,Track&t,NSDictionary*r){
 static NSMutableDictionary* encodeLines(NSDictionary<NSNumber*,NSString*>*values){NSMutableDictionary*r=[NSMutableDictionary dictionary];for(NSNumber*i in values)r[i.stringValue]=values[i];return r;}
 static NSMutableDictionary<NSNumber*,NSString*>* decodeLines(id v){NSMutableDictionary*r=[NSMutableDictionary dictionary];if(![v isKindOfClass:[NSDictionary class]])return r;for(id k in v){if(![k isKindOfClass:[NSString class]]||[k length]>5)continue;NSScanner*s=[NSScanner scannerWithString:k];NSInteger i;if([s scanInteger:&i]&&s.isAtEnd&&i>=0&&i<4096&&[v[k] isKindOfClass:[NSString class]])r[@(i)]=v[k];}return r;}
 static NSData* encodeProject(const Midi&original,const Midi&working,NSDictionary*state,NSError**error){
-    NSMutableDictionary*p=[state mutableCopy];p[@"magic"]=@"CiapoStudioProject";p[@"version"]=[state[@"audio"] count]?@3:@1;p[@"original"]=rawMidi(original);p[@"midi"]=rawMidi(working);
+    NSMutableDictionary*p=[state mutableCopy];p[@"magic"]=@"CiapoStudioProject";p[@"version"]=@4;p[@"original"]=rawMidi(original);p[@"midi"]=rawMidi(working);
     return [NSPropertyListSerialization dataWithPropertyList:p format:NSPropertyListBinaryFormat_v1_0 options:0 error:error];
 }
 static NSDictionary* decodeProject(NSData*d,Midi&original,Midi&working){
     if(!d.length||d.length>256*1024*1024)throw std::runtime_error("Progetto vuoto o troppo grande");
     NSError*e=nil;id obj=[NSPropertyListSerialization propertyListWithData:d options:NSPropertyListImmutable format:NULL error:&e];
-    if(![obj isKindOfClass:[NSDictionary class]]||![obj[@"magic"] isEqual:@"CiapoStudioProject"]||(![obj[@"version"] isEqual:@1]&&![obj[@"version"] isEqual:@2]&&![obj[@"version"] isEqual:@3]))throw std::runtime_error("Formato di progetto non supportato");
+    if(![obj isKindOfClass:[NSDictionary class]]||![obj[@"magic"] isEqual:@"CiapoStudioProject"]||(![obj[@"version"] isEqual:@1]&&![obj[@"version"] isEqual:@2]&&![obj[@"version"] isEqual:@3]&&![obj[@"version"] isEqual:@4]))throw std::runtime_error("Formato di progetto non supportato");
     NSData*a=obj[@"original"],*b=obj[@"midi"];
     if(![a isKindOfClass:[NSData class]]||![b isKindOfClass:[NSData class]]||!a.length||!b.length)throw std::runtime_error("MIDI mancanti nel progetto");
     auto pa=(const uint8_t*)a.bytes,pb=(const uint8_t*)b.bytes;
