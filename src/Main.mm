@@ -476,11 +476,11 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
             if([c scheduleFrom:playStartSeconds engineRate:[self.engine.mainMixerNode outputFormatForBus:0].sampleRate])[scheduled addObject:c];
         }
         // Audio-only sessions do not require a dummy sequencer or virtual MIDI notes.
-        BOOL midiOK=NO;if(self.sequence){self.sequence.currentPositionInBeats=cursor;[self.sequence prepareToPlay];midiOK=[self.sequence startAndReturnError:&e];}
+        BOOL clickReady=[self scheduleClickFrom:playStartSeconds];BOOL midiOK=NO;if(self.sequence){self.sequence.currentPositionInBeats=cursor;[self.sequence prepareToPlay];midiOK=[self.sequence startAndReturnError:&e];}
         if(!midiOK&&!scheduled.count){[self message:e.localizedDescription?:@"Nessuna regione audio riproducibile dalla posizione corrente"];return;}
         BOOL manual=self.engine.isInManualRenderingMode;uint64_t host=mach_absolute_time()+[AVAudioTime hostTimeForSeconds:.01];
         AVAudioTime*t=[AVAudioTime timeWithHostTime:host];for(AudioClip*c in scheduled){if(manual)[c.player play];else [c.player playAtTime:t];}
-        [self startClickFrom:playStartSeconds host:host];playStarted=NSProcessInfo.processInfo.systemUptime+(manual?0:.01);transportRunning=YES;self.playButton.title=@"❚❚ Pausa";
+        if(clickReady)[self playScheduledClickAt:host];playStarted=NSProcessInfo.processInfo.systemUptime+(manual?0:.01);transportRunning=YES;self.playButton.title=@"❚❚ Pausa";
         [self message:self.sequence&&!midiOK?@"Audio in riproduzione · sequencer MIDI non avviato":effectsOK?@"Riproduzione in corso":@"Riproduzione · alcuni parametri FX non sono stati accettati"];
     }@catch(NSException*x){[self pause];[self message:x.reason];}
 }
@@ -716,7 +716,7 @@ static int mediaSelfTest(){@autoreleasepool{@try{try{
     auto&L=stereoClip->channelPeaks[0];auto&R=stereoClip->channelPeaks[1];
     if(L.size()!=R.size()||*std::max_element(L.begin(),L.begin()+L.size()/2)<.25||*std::max_element(L.begin()+L.size()/2,L.end())>.01||*std::max_element(R.begin(),R.begin()+R.size()/2)>.01||*std::max_element(R.begin()+R.size()/2,R.end())<.6)return 28;
     fprintf(stdout,"Stereo waveform: independent left/right peaks with different timing and amplitude; mono correctly duplicated.\n");
-    NSURL*pulseURL=mediaTemp(@"wav");AVAudioFile*pulseFile=[[AVAudioFile alloc]initForWriting:pulseURL settings:mono.settings commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:&e];if(!pulseFile)return 29;AVAudioPCMBuffer*pulse=[[AVAudioPCMBuffer alloc]initWithPCMFormat:mono frameCapacity:24000];pulse.frameLength=24000;for(AVAudioFrameCount f=0;f<24000;f++)pulse.floatChannelData[0][f]=f<1200?.7f*sin(2*M_PI*180*f/48000.)*exp(-f/400.):0;for(int k=0;k<24;k++)if(![pulseFile writeFromBuffer:pulse error:&e])return 30;pulseFile=nil;AudioClip*pulseClip=[[AudioClip alloc]initWithManagedURL:pulseURL name:@"Pulse test" start:0 error:&e];if(!pulseClip)return 31;auto beatEstimate=estimateAudioTempo(pulseClip,&e);if(fabs(beatEstimate.bpm-120)>2)return 32;fprintf(stdout,"Audio tempo: estimated %.2f BPM from synthetic 120 BPM WAV.\n",beatEstimate.bpm);
+    NSURL*pulseURL=mediaTemp(@"wav");AVAudioFile*pulseFile=[[AVAudioFile alloc]initForWriting:pulseURL settings:mono.settings commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:&e];if(!pulseFile)return 29;AVAudioPCMBuffer*pulse=[[AVAudioPCMBuffer alloc]initWithPCMFormat:mono frameCapacity:24000];pulse.frameLength=24000;for(AVAudioFrameCount f=0;f<24000;f++)pulse.floatChannelData[0][f]=f<1200?.7f*sin(2*M_PI*180*f/48000.)*exp(-(double)f/400.):0;for(int k=0;k<24;k++)if(![pulseFile writeFromBuffer:pulse error:&e])return 30;pulseFile=nil;AudioClip*pulseClip=[[AudioClip alloc]initWithManagedURL:pulseURL name:@"Pulse test" start:0 error:&e];if(!pulseClip)return 31;auto beatEstimate=estimateAudioTempo(pulseClip,&e);fprintf(stdout,"Audio tempo: estimated %.2f BPM from synthetic 120 BPM WAV (strength %.3f).\n",beatEstimate.bpm,beatEstimate.strength);if(fabs(beatEstimate.bpm-120)>2)return 32;
 
 
     AVAudioEngine*engine=[AVAudioEngine new];ChannelStrip*s=[ChannelStrip new];s.gainDB=0;AVAudioFormat*stereo=[[AVAudioFormat alloc]initStandardFormatWithSampleRate:48000 channels:2];
