@@ -1,17 +1,17 @@
 - (void)importDroppedAudio:(NSArray<NSURL*>*)urls beat:(double)beat track:(NSInteger)target{
-    if(busy)return;BOOL resume=transportRunning;[self pause];double start=loaded?TempoClock(working).seconds(std::max(0.,beat)):0;NSUInteger added=0;NSMutableArray*errors=[NSMutableArray array];
+    if(busy)return;BOOL resume=transportRunning;[self pause];double start=loaded?TempoClock(working).seconds(std::max(0.,beat)):0;double cue=start;NSUInteger added=0;NSMutableArray*errors=[NSMutableArray array];
     for(NSURL*u in urls){
-        if(!u.isFileURL||visibleTracks.size()>=32||self.clips.count>=16)break;
+        if(!u.isFileURL)continue;if(visibleTracks.size()>=32||self.clips.count>=16){[errors addObject:@"Limite tracce raggiunto"];break;}
         NSError*e=nil;AudioClip*c=copyClip(u,u.lastPathComponent.stringByDeletingPathExtension,start,&e);
         if(c&&self.clips[@(target)]){
             AudioClip*dest=self.clips[@(target)];double length=c.sourceDuration;auto slice=c->regions;for(auto&r:slice)r.at-=start;
             if([self confirmOverwrite:!ciapo::region::copyAudio(dest->regions,start,start+length,dest.file.processingFormat.sampleRate).empty()]){
-                @try{try{[self.engine stop];NSUInteger total=[self audioBytes]-dest.byteSize;AudioClip*merged=mergeAudioMedia(dest,c,slice,start,length,AUDIO_CAP-total,&e);if(merged){[self rememberEdit];for(AVAudioNode*n in @[dest.player,dest.converter])if([self.engine.attachedNodes containsObject:n])[self.engine detachNode:n];self.clips[@(target)]=merged;[self updateAudioEnds];[self rebuildGraph];[self selectTrackIndex:target];added++;start+=length;}else [errors addObject:u.lastPathComponent];}catch(const std::exception&ex){[errors addObject:ns(ex.what())];}}@catch(NSException*x){[errors addObject:x.reason];}
+                @try{try{[self.engine stop];NSUInteger total=[self audioBytes]-dest.byteSize;AudioClip*merged=mergeAudioMedia(dest,c,slice,start,length,AUDIO_CAP-total,&e);if(merged){[self rememberEdit];for(AVAudioNode*n in @[dest.player,dest.converter])if([self.engine.attachedNodes containsObject:n])[self.engine detachNode:n];self.clips[@(target)]=merged;[self updateAudioEnds];[self rebuildGraph];[self selectTrackIndex:target];added++;start+=length;}else [errors addObject:[NSString stringWithFormat:@"%@: %@",u.lastPathComponent,e.localizedDescription?:@"unione audio non riuscita"]];}catch(const std::exception&ex){[errors addObject:ns(ex.what())];}}@catch(NSException*x){[errors addObject:x.reason];}
             }
-        }else if(c&&[self addAudioClip:c])added++;else [errors addObject:u.lastPathComponent?:@"file"];
+        }else if(c&&[self addAudioClip:c])added++;else [errors addObject:[NSString stringWithFormat:@"%@: %@",u.lastPathComponent?:@"file",e.localizedDescription?:@"audio non supportato o limite progetto"]];
     }
-    if(resume&&sequenceValid)[self startPlayback];
-    [self message:[NSString stringWithFormat:@"%lu file audio importati nella timeline%@%@",(unsigned long)added,errors.count?@" · non importati: ":@"",errors.count?[errors componentsJoinedByString:@", "]:@""]];
+    if(resume&&sequenceValid)[self startPlayback];else if(added&&sequenceValid)[self seek:TempoClock(working).beat(cue) resume:NO];
+    [self message:[NSString stringWithFormat:@"%lu file audio importati%@%@%@",(unsigned long)added,added&&sequenceValid?@" · Play per ascoltare":added?@" · motore audio non pronto":@"",errors.count?@" · non importati: ":@"",errors.count?[errors componentsJoinedByString:@", "]:@""]];
 }
 - (void)moveDraggedAudioFrom:(NSInteger)source to:(NSInteger)target start:(double)a end:(double)b destination:(double)at{
     if(busy||source<0||!self.clips[@(source)]||at<0)return;AudioClip*c=self.clips[@(source)];
@@ -55,7 +55,7 @@
     double start=r==NSAlertSecondButtonReturn&&loaded?TempoClock(working).seconds(cursor):0;NSUInteger added=0;NSMutableArray*errors=[NSMutableArray array];
     for(NSURL*u in p.URLs){if(visibleTracks.size()>=32||self.clips.count>=16){[errors addObject:@"Limite di 32 tracce totali / 16 audio raggiunto"];break;}NSError*e=nil;AudioClip*c=copyClip(u,u.lastPathComponent.stringByDeletingPathExtension,start,&e);if(!c){[errors addObject:[NSString stringWithFormat:@"%@: %@",u.lastPathComponent,e.localizedDescription?:@"audio non supportato o troppo grande"]];continue;}if(![self addAudioClip:c]){[errors addObject:@"Limite di 200 MB audio per progetto raggiunto"];break;}added++;}
     if(errors.count){NSAlert*w=[NSAlert new];w.messageText=@"Alcuni file non sono stati importati";w.informativeText=[errors componentsJoinedByString:@"\n"];[w addButtonWithTitle:@"OK"];[w runModal];}
-    [self message:[NSString stringWithFormat:@"%lu tracce audio importate · clic sulla forma d’onda per spostare il cursore",(unsigned long)added]];
+    if(added&&sequenceValid)[self seek:TempoClock(working).beat(start) resume:NO];[self message:[NSString stringWithFormat:@"%lu tracce audio importate%@",(unsigned long)added,added&&sequenceValid?@" · Play per ascoltare":added?@" · motore audio non pronto":@""]];
 }
 - (void)audioOffset:(id)sender {
     (void)sender;if(busy)return;AudioClip*c=self.clips[@([self selectedTrack])];if(!c){[self message:@"Seleziona una traccia audio"];return;}[self pause];

@@ -225,3 +225,4 @@ NOVITÀ 0.9.3 – PIANO ROLL EDITABILE
 - Trascina il corpo di una nota per cambiare beat e altezza; il bordo destro per variare durata. Canc elimina la nota selezionata; Cmd+Z annulla.
 - Griglia 1/4–1/32 o libera; Option durante il trascinamento disabilita l’aggancio, Shift seleziona un intervallo.
 - Modifiche condivise con arrangiamento e score. Una sovrapposizione di due note con identico pitch e canale viene segnalata per evitare dati MIDI ambigui.
+- Audio: corsie audio indipendenti dal sequencer MIDI; importazione posiziona il cursore all’inizio della regione se non si sta riproducendo. Play funziona anche per un progetto con solo audio.

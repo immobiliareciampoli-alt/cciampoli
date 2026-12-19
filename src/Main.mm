@@ -468,12 +468,24 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
 - (void)forward:(id)sender{(void)sender;[self seek:cursor+4 resume:YES];}
 - (void)seek:(double)b resume:(BOOL)resume{if(!loaded||busy)return;BOOL was=transportRunning;[self pause];cursor=std::clamp(b,0.,(double)working.end()/working.ppq);if(self.sequence)self.sequence.currentPositionInBeats=cursor;if(was&&resume&&cursor<(double)working.end()/working.ppq)[self startPlayback];[self tick:nil];}
 - (void)toggle:(id)sender{(void)sender;if(!sequenceValid||busy)return;if(transportRunning){[self pause];[self message:@"In pausa"];return;}if(cursor>=(double)working.end()/working.ppq)cursor=0;[self startPlayback];}
-- (void)startPlayback{if(!sequenceValid||busy)return;NSError*e=nil;if(!self.engine.isRunning&&![self.engine startAndReturnError:&e]){[self message:e.localizedDescription];return;}@try{
-    BOOL effectsOK=[self applyAllEffects];[self applyMix];[self installMixerTaps];
-    playStartSeconds=TempoClock(working).seconds(cursor);NSMutableArray<AudioClip*>*scheduled=[NSMutableArray array];for(AudioClip*c in self.clips.allValues)if([c scheduleFrom:playStartSeconds engineRate:[self.engine.mainMixerNode outputFormatForBus:0].sampleRate])[scheduled addObject:c];
-    self.sequence.currentPositionInBeats=cursor;[self.sequence prepareToPlay];if(![self.sequence startAndReturnError:&e]&&!self.clips.count){[self message:e.localizedDescription];return;}
-    uint64_t host=mach_absolute_time()+[AVAudioTime hostTimeForSeconds:.005];AVAudioTime*t=[AVAudioTime timeWithHostTime:host];for(AudioClip*c in scheduled)[c.player playAtTime:t];playStarted=NSProcessInfo.processInfo.systemUptime+.005;transportRunning=YES;self.playButton.title=@"❚❚ Pausa";[self message:effectsOK?@"Riproduzione in corso":@"Riproduzione · alcuni parametri FX non sono stati accettati"];
-    }@catch(NSException*x){[self pause];[self message:x.reason];}}
+- (void)startPlayback{
+    if(!sequenceValid||busy)return;NSError*e=nil;if(!self.engine.isRunning&&![self.engine startAndReturnError:&e]){[self message:e.localizedDescription?:@"Impossibile avviare il dispositivo audio"];return;}
+    @try{
+        BOOL effectsOK=[self applyAllEffects];[self applyMix];[self installMixerTaps];
+        playStartSeconds=TempoClock(working).seconds(cursor);NSMutableArray<AudioClip*>*scheduled=[NSMutableArray array];
+        for(AudioClip*c in self.clips.allValues){
+            if(![self.engine.attachedNodes containsObject:c.player]){[self message:@"Una traccia audio non è collegata al motore"];continue;}
+            if([c scheduleFrom:playStartSeconds engineRate:[self.engine.mainMixerNode outputFormatForBus:0].sampleRate])[scheduled addObject:c];
+        }
+        // Audio-only sessions do not require a dummy sequencer or virtual MIDI notes.
+        BOOL midiOK=NO;if(self.sequence){self.sequence.currentPositionInBeats=cursor;[self.sequence prepareToPlay];midiOK=[self.sequence startAndReturnError:&e];}
+        if(!midiOK&&!scheduled.count){[self message:e.localizedDescription?:@"Nessuna regione audio riproducibile dalla posizione corrente"];return;}
+        BOOL manual=self.engine.isInManualRenderingMode;uint64_t host=mach_absolute_time()+[AVAudioTime hostTimeForSeconds:.01];
+        AVAudioTime*t=[AVAudioTime timeWithHostTime:host];for(AudioClip*c in scheduled){if(manual)[c.player play];else [c.player playAtTime:t];}
+        playStarted=NSProcessInfo.processInfo.systemUptime+(manual?0:.01);transportRunning=YES;self.playButton.title=@"❚❚ Pausa";
+        [self message:self.sequence&&!midiOK?@"Audio in riproduzione · sequencer MIDI non avviato":effectsOK?@"Riproduzione in corso":@"Riproduzione · alcuni parametri FX non sono stati accettati"];
+    }@catch(NSException*x){[self pause];[self message:x.reason];}
+}
 - (void)tick:(NSTimer*)t{(void)t;if(!loaded)return;
     if(self.capture){MixCapture*c=self.capture;if(c->failed.load()){[self finishBounce:NO];return;}if(c->written.load()>=c.limit){[self finishBounce:YES];return;}double percent=100.*c->written.load()/std::max<int64_t>(1,c.limit);[self message:[NSString stringWithFormat:@"Esportazione WAV · %.0f%% · Stop per annullare",percent]];if(NSProcessInfo.processInfo.systemUptime-playStarted>TempoClock(working).seconds((double)working.end()/working.ppq)+12){[self finishBounce:NO];return;}}
     if(recording&&!self.recorder.isRecording){[self finishRecording];return;}
@@ -493,12 +505,25 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
         }
         [self applyMix];[self applyAllEffects];[self rebuildSequence];
     }@catch(NSException*e){[self message:e.reason];sequenceValid=NO;}[self syncInspector];[self installMixerTaps];}
-- (void)rebuildSequence{notationDirty=YES;chartDirty=YES;[self pause];self.sequence=nil;sequenceValid=NO;if(!loaded||visibleTracks.empty()){[self syncInspector];return;}try{
-        Midi normalized=sequencerMidi(working);NSError*e=nil;self.sequence=[[AVAudioSequencer alloc]initWithAudioEngine:self.engine];if(![self.sequence loadFromData:dataFor(normalized) options:AVMusicSequenceLoadSMF_PreserveTracks error:&e]){[self message:e.localizedDescription];[self syncInspector];return;}
-        NSArray<AVMusicTrack*>*tracks=self.sequence.tracks;NSInteger offset=tracks.count==visibleTracks.size()+1?1:0;if(tracks.count!=(NSInteger)visibleTracks.size()+offset){[self message:@"Impossibile associare le tracce MIDI agli strumenti"];[self syncInspector];return;}
-        auto midiOrder=visibleTracks;std::sort(midiOrder.begin(),midiOrder.end());for(size_t j=0;j<midiOrder.size();j++){ChannelStrip*s=self.strips[@(midiOrder[j])];AVMusicTrack*t=tracks[j+offset];if(s.instrument){t.destinationAudioUnit=s.instrument;t.muted=NO;t.soloed=NO;}else t.muted=YES;}if(offset)tracks[0].muted=YES;
-        cursor=std::clamp(cursor,0.,(double)working.end()/working.ppq);self.sequence.currentPositionInBeats=cursor;sequenceValid=YES;
-    }catch(const std::exception&e){[self message:ns(e.what())];}[self syncInspector];[self tick:nil];}
+- (void)rebuildSequence{
+    notationDirty=YES;chartDirty=YES;[self pause];self.sequence=nil;sequenceValid=NO;if(!loaded||visibleTracks.empty()){[self syncInspector];return;}
+    try{
+        // Audio placeholders exist only to preserve project duration/track identity.
+        // Include only real MIDI lanes in the sequencer; use the audio engine independently.
+        Midi playback=working;std::vector<size_t>midiOrder;
+        for(NSNumber*key in self.clips){size_t i=key.unsignedIntegerValue;if(i<playback.tracks.size()){auto&events=playback.tracks[i].events;events.erase(std::remove_if(events.begin(),events.end(),[](const Event&e){return !conductorEvent(e);}),events.end());}}
+        for(size_t i:visibleTracks)if(!self.clips[@(i)]&&working.tracks[i].musical())midiOrder.push_back(i);std::sort(midiOrder.begin(),midiOrder.end());
+        BOOL audioReady=self.clips.count>0;for(AudioClip*c in self.clips.allValues)if(![self.engine.attachedNodes containsObject:c.player]){audioReady=NO;break;}
+        cursor=std::clamp(cursor,0.,(double)working.end()/working.ppq);
+        if(midiOrder.empty()){sequenceValid=audioReady;[self syncInspector];[self tick:nil];return;}
+        Midi normalized=sequencerMidi(playback);NSError*e=nil;self.sequence=[[AVAudioSequencer alloc]initWithAudioEngine:self.engine];
+        if(![self.sequence loadFromData:dataFor(normalized) options:AVMusicSequenceLoadSMF_PreserveTracks error:&e]){self.sequence=nil;sequenceValid=audioReady;[self message:e.localizedDescription?:@"Sequencer MIDI non disponibile"];[self syncInspector];return;}
+        NSArray<AVMusicTrack*>*tracks=self.sequence.tracks;NSInteger offset=tracks.count==midiOrder.size()+1?1:0;
+        if(tracks.count!=midiOrder.size()+offset){self.sequence=nil;sequenceValid=audioReady;[self message:@"Impossibile associare le tracce MIDI agli strumenti · audio ancora disponibile"];[self syncInspector];return;}
+        for(size_t j=0;j<midiOrder.size();j++){ChannelStrip*s=self.strips[@(midiOrder[j])];AVMusicTrack*t=tracks[j+offset];if(s.instrument){t.destinationAudioUnit=s.instrument;t.muted=NO;t.soloed=NO;}else t.muted=YES;}if(offset)tracks[0].muted=YES;
+        self.sequence.currentPositionInBeats=cursor;sequenceValid=YES;
+    }catch(const std::exception&e){[self message:ns(e.what())];}[self syncInspector];[self tick:nil];
+}
 
 - (void)refreshNotation {
     if(!loaded||[self selectedTrack]<0){self.notation.part=nullptr;self.notation.chart=nullptr;[self.notation setNeedsDisplay:YES];return;}
@@ -626,7 +651,23 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
     NSURL*url=mediaTemp(@"ciapo");if(![self saveProjectTo:url]||self.editorWindow||self.canvas!=self.mainCanvas||[self selectedTrack]!=i)return 11;
     Midi a,b;NSDictionary*record=decodeProject([NSData dataWithContentsOfURL:url],a,b);[[NSFileManager defaultManager]removeItemAtURL:url error:NULL];
     if(!ciapo::edit::sameNote(b.tracks[i].notes().back(),working.tracks[i].notes().back())||b.tracks[i].notes()[0].pitch!=working.tracks[i].notes()[0].pitch||[[record[@"trackOrder"] lastObject] integerValue]!=i||![record[@"icons"][@(i).stringValue] isEqual:@"🎹"])return 12;
-    [self toggleMixer:nil];[self.timer invalidate];[self.engine stop];[self.window orderOut:nil];fprintf(stdout,"Workspace: reordered tracks with stable MIDI destinations, editor and mixer sharing model, undo selection, save/return and icon/order persistence passed.\n");return 0;
+    [self toggleMixer:nil];
+    // End-to-end audio import into a mixed project and into a fresh audio-only project.
+    NSError*audioError=nil;NSURL*wave=mediaTemp(@"wav");AVAudioFormat*mono=[[AVAudioFormat alloc]initStandardFormatWithSampleRate:48000 channels:1];
+    AVAudioFile*fileOut=[[AVAudioFile alloc]initForWriting:wave settings:mono.settings commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:&audioError];
+    if(!fileOut)return 37;AVAudioPCMBuffer*tone=[[AVAudioPCMBuffer alloc]initWithPCMFormat:mono frameCapacity:48000];tone.frameLength=48000;
+    for(AVAudioFrameCount f=0;f<tone.frameLength;f++)tone.floatChannelData[0][f]=.35f*sin(2*M_PI*330*f/48000.);
+    if(![fileOut writeFromBuffer:tone error:&audioError])return 38;fileOut=nil;
+    NSUInteger priorMIDI=self.sequence.tracks.count;[self importDroppedAudio:@[wave] beat:1 track:-1];if(!sequenceValid||self.clips.count!=1||self.sequence.tracks.count!=priorMIDI||!self.clips[@([self selectedTrack])])return 39;
+    [self newEngine];loaded=NO;[self importDroppedAudio:@[wave] beat:0 track:-1];[[NSFileManager defaultManager]removeItemAtURL:wave error:NULL];
+    if(!sequenceValid||self.sequence||self.clips.count!=1||!self.playButton.enabled)return 40;
+    double rate=[self.engine.mainMixerNode outputFormatForBus:0].sampleRate;AVAudioFormat*fmt=[[AVAudioFormat alloc]initStandardFormatWithSampleRate:rate>0?rate:44100 channels:2];
+    if(![self.engine enableManualRenderingMode:AVAudioEngineManualRenderingModeOffline format:fmt maximumFrameCount:1024 error:&audioError]){fprintf(stderr,"Audio-only test: %s\n",audioError.localizedDescription.UTF8String);return 41;}
+    [self toggle:nil];if(!transportRunning)return 42;
+    AVAudioPCMBuffer*pcm=[[AVAudioPCMBuffer alloc]initWithPCMFormat:fmt frameCapacity:1024];double peak=0;
+    for(int k=0;k<12;k++){if([self.engine renderOffline:1024 toBuffer:pcm error:&audioError]!=AVAudioEngineManualRenderingStatusSuccess)return 43;for(AVAudioFrameCount f=0;f<pcm.frameLength;f++)peak=std::max(peak,(double)fabsf(pcm.floatChannelData[0][f]));}
+    fprintf(stdout,"Audio import: mixed lanes retained MIDI destinations, isolated audio-only drag/play PCM peak %.6f.\n",peak);if(peak<.01)return 44;
+    [self pause];[self.timer invalidate];[self.engine stop];[self.window orderOut:nil];fprintf(stdout,"Workspace: reordered tracks with stable MIDI destinations, editor and mixer sharing model, undo selection, save/return and icon/order persistence passed.\n");return 0;
 }
 - (void)windowDidResignKey:(NSNotification*)n{if(n.object==self.window||n.object==self.editorWindow){[self.canvas cancelPianoInteraction];[self stopPianoPreview];}}
 - (BOOL)windowShouldClose:(NSWindow*)sender{return sender!=self.window?YES:[self confirmReplace];}
@@ -692,7 +733,7 @@ static int pianoAudioSelfTest(){@autoreleasepool{@try{try{
     a.pan=-1;b.pan=1;a.gainDB=b.gainDB=0;connectStrip(e,a,a.instrument,fmt);connectStrip(e,b,b.instrument,fmt);[a apply:YES];[b apply:YES];
     if(![e enableManualRenderingMode:AVAudioEngineManualRenderingModeOffline format:fmt maximumFrameCount:1024 error:&error]||![e startAndReturnError:&error]){fprintf(stderr,"Preview engine: %s\n",error.localizedDescription.UTF8String);return 4;}
     AVAudioPCMBuffer*buf=[[AVAudioPCMBuffer alloc]initWithPCMFormat:fmt frameCapacity:1024];
-    auto peak=[&](int blocks){std::pair<double,double>p={};for(int k=0;k<blocks;k++){if([e renderOffline:1024 toBuffer:buf error:&error]!=AVAudioEngineManualRenderingStatusSuccess)throw std::runtime_error("Preview render failed");for(AVAudioFrameCount f=0;f<buf.frameLength;f++){p.first=std::max(p.first,(double)fabsf(buf.floatChannelData[0][f]));p.second=std::max(p.second,(double)fabsf(buf.floatChannelData[1][f]));}}return p;};
+    auto peak=[&](int blocks){std::pair<double,double>p={};for(int k=0;k<blocks;k++){NSError*renderError=nil;if([e renderOffline:1024 toBuffer:buf error:&renderError]!=AVAudioEngineManualRenderingStatusSuccess)throw std::runtime_error("Preview render failed");for(AVAudioFrameCount f=0;f<buf.frameLength;f++){p.first=std::max(p.first,(double)fabsf(buf.floatChannelData[0][f]));p.second=std::max(p.second,(double)fabsf(buf.floatChannelData[1][f]));}}return p;};
     if(!sendPianoMIDI(b.instrument,64,0,100,YES))return 5;auto tone=peak(24);fprintf(stdout,"Preview selected AU B: left %.6f right %.6f\n",tone.first,tone.second);
     if(tone.second<.001||tone.first>tone.second*.15)return 6;
     if(!sendPianoMIDI(b.instrument,64,0,0,NO))return 7;peak(128);auto tail=peak(16);fprintf(stdout,"Preview after Note Off: %.6f %.6f\n",tail.first,tail.second);

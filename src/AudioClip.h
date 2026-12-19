@@ -49,7 +49,7 @@ static NSString* audioSuffix(NSURL*u){NSString*s=u.pathExtension.lowercaseString
 - (double)endSeconds{double end=0;for(auto&r:regions)end=std::max(end,r.end(_file.processingFormat.sampleRate));return end;}
 - (double)duration{return regions.empty()?0:std::max(0.,self.endSeconds-self.startSeconds);}
 - (BOOL)scheduleFrom:(double)cursor engineRate:(double)rate{
-    [_player stop];BOOL scheduled=NO;double playerRate=_file.processingFormat.sampleRate;(void)rate;
+    [_player stop];_file.framePosition=0;BOOL scheduled=NO;double playerRate=_file.processingFormat.sampleRate;(void)rate;
     for(auto&r:regions){auto s=ciapo::audio::segment(cursor,r.at,r.count,playerRate);if(!s.count)continue;AVAudioTime*t=[AVAudioTime timeWithSampleTime:(AVAudioFramePosition)llround(s.delay*playerRate) atRate:playerRate];[_player scheduleSegment:_file startingFrame:r.first+s.startFrame frameCount:(AVAudioFrameCount)s.count atTime:t completionHandler:nil];scheduled=YES;}
     return scheduled;
 }
