@@ -150,6 +150,7 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
     BOOL transportRunning,recording,bounceTap;double playStarted,playStartSeconds,recordOffset,recordStarted,bounceOldCursor;
 }
 @property(nonatomic,strong) NSWindow *window;
+@property(nonatomic,strong) NSImageView *brandLogo;
 @property(nonatomic,strong) WorkspaceBody *workspaceSplit;
 @property(nonatomic,strong) WorkspaceDivider *leftDivider,*rightDivider;
 @property(nonatomic,strong) AVAudioEngine *engine;
@@ -203,7 +204,7 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
 @implementation Studio
 - (void)applicationDidFinishLaunching:(NSNotification*)n{
     (void)n;lastSelectedTrack=-1;scoreTrack=-1;scoreSnap=2;chartDensity=2;scoreReadable=YES;notationDirty=YES;chartDirty=YES;self.clips=[NSMutableDictionary dictionary];self.undoChords=[NSMutableArray array];self.undoMedia=[NSMutableArray array];self.undoLyrics=[NSMutableArray array];self.trackIcons=[NSMutableDictionary dictionary];self.chordEdits=[NSMutableDictionary dictionary];self.lyrics=[NSMutableDictionary dictionary];self.engine=[AVAudioEngine new];self.strips=[NSMutableDictionary dictionary];self.pluginWindows=[NSMutableDictionary dictionary];self.factories=[NSMutableDictionary dictionary];self.values=[NSMutableDictionary dictionary];self.instruments=[NSMutableArray array];self.effects=[NSMutableArray array];self.instrumentNames=[NSMutableArray array];self.effectNames=[NSMutableArray array];
-    self.window=[[NSWindow alloc]initWithContentRect:NSMakeRect(100,100,1370,810) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];self.window.releasedWhenClosed=NO;self.window.title=@"Ciapò Studio 0.9.1";self.window.minSize=NSMakeSize(1250,680);self.window.delegate=self;self.window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    self.window=[[NSWindow alloc]initWithContentRect:NSMakeRect(100,100,1370,810) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];self.window.releasedWhenClosed=NO;self.window.title=@"Ciapò Studio 0.9.2";self.window.minSize=NSMakeSize(1250,680);self.window.delegate=self;self.window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     NSView *root=self.window.contentView;root.wantsLayer=YES;root.layer.backgroundColor=rgb(19,23,29).CGColor;CGFloat W=root.bounds.size.width,H=root.bounds.size.height;
     NSView *bar=box(NSMakeRect(15,H-119,W-30,104),panel());bar.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;[root addSubview:bar];
     [bar addSubview:label(@"Ciapò Studio",NSMakeRect(14,66,235,27),23,ink(),NSFontWeightSemibold)];self.fileName=label(@"Nessun brano",NSMakeRect(16,44,240,20),12,dim());[bar addSubview:self.fileName];
@@ -215,8 +216,17 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
     self.counter=label(@"00:00 · 1.0 beat",NSMakeRect(tx+5,23,263,29),20,accent(),NSFontWeightMedium);self.counter.font=[NSFont monospacedDigitSystemFontOfSize:20 weight:NSFontWeightMedium];[bar addSubview:self.counter];
     self.tempo=label(@"120 BPM",NSMakeRect(tx+276,26,130,23),15,ink(),NSFontWeightSemibold);[bar addSubview:self.tempo];
     [bar addSubview:label(@"MASTER",NSMakeRect(tx+410,65,112,23),11,dim(),NSFontWeightSemibold)];self.master=[NSSlider sliderWithValue:.68 minValue:0 maxValue:1 target:self action:@selector(masterChanged:)];self.master.frame=NSMakeRect(tx+408,39,170,24);self.master.continuous=YES;[bar addSubview:self.master];
-    [bar addSubview:btn(@"+ Audio…",NSMakeRect(954,65,112,29),self,@selector(importAudio:))];[bar addSubview:btn(@"Mixer",NSMakeRect(1068,65,92,29),self,@selector(toggleMixer:))];[bar addSubview:btn(@"Mix WAV…",NSMakeRect(954,31,112,29),self,@selector(exportMix:))];self.audioPositionButton=btn(@"Posizione…",NSMakeRect(1068,31,92,29),self,@selector(audioOffset:));[bar addSubview:self.audioPositionButton];
+    [bar addSubview:btn(@"+ Audio…",NSMakeRect(944,65,86,29),self,@selector(importAudio:))];[bar addSubview:btn(@"Mixer",NSMakeRect(1031,65,84,29),self,@selector(toggleMixer:))];[bar addSubview:btn(@"Mix WAV…",NSMakeRect(944,31,86,29),self,@selector(exportMix:))];self.audioPositionButton=btn(@"Posizione…",NSMakeRect(1031,31,84,29),self,@selector(audioOffset:));[bar addSubview:self.audioPositionButton];
     [bar addSubview:label(@"Tab / Spazio: play-pausa   ·   ← →: spostamento",NSMakeRect(tx+410,8,340,19),11,dim())];
+    // Reserved top-right brand area. Keep controls clear even at minimum window width.
+    NSURL*brandURL=[NSBundle.mainBundle URLForResource:@"CiapoLogo" withExtension:@"jpg"];
+    if(brandURL){
+        self.brandLogo=[[NSImageView alloc]initWithFrame:NSMakeRect(NSWidth(bar.bounds)-102,9,92,86)];
+        self.brandLogo.image=[[NSImage alloc]initWithContentsOfURL:brandURL];
+        self.brandLogo.imageScaling=NSImageScaleProportionallyUpOrDown;self.brandLogo.imageAlignment=NSImageAlignCenter;
+        self.brandLogo.autoresizingMask=NSViewMinXMargin;self.brandLogo.toolTip=@"Ciapò Studio";self.brandLogo.identifier=@"ciapoBrandLogo";
+        [bar addSubview:self.brandLogo];
+    }
     CGFloat leftW=242,rightW=318,bodyH=H-177;
     NSView *left=box(NSMakeRect(15,48,leftW,bodyH),panel());left.autoresizingMask=NSViewHeightSizable;[root addSubview:left];
     NSTextField *lt=label(@"Tracce",NSMakeRect(15,bodyH-39,205,27),17,ink(),NSFontWeightSemibold);lt.autoresizingMask=NSViewMinYMargin;[left addSubview:lt];
@@ -548,6 +558,13 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
 // Exercise real shared project state, selection, optional workspace panels and save.
 - (int)workspaceRegression:(const char*)file{
     [self applicationDidFinishLaunching:nil];NSData*d=[NSData dataWithContentsOfFile:[NSString stringWithUTF8String:file]];if(!d.length)return 3;
+    // Check resources and geometry, including the minimum supported toolbar width.
+    if(!self.brandLogo.image.isValid||![NSBundle.mainBundle URLForResource:@"CiapoIcon" withExtension:@"icns"])return 17;
+    NSView*toolbar=self.brandLogo.superview;NSSize originalToolbar=toolbar.frame.size;
+    [toolbar setFrameSize:NSMakeSize(1220,originalToolbar.height)];
+    if(NSMaxX(self.brandLogo.frame)>NSWidth(toolbar.bounds)||NSMinX(self.brandLogo.frame)<1115)return 18;
+    for(NSView*v in toolbar.subviews)if(v!=self.brandLogo&&!v.hidden&&NSIntersectsRect(v.frame,self.brandLogo.frame))return 19;
+    [toolbar setFrameSize:originalToolbar];fprintf(stdout,"Brand: approved logo loaded, minimum-width toolbar clear, application icon bundled.\n");
     WorkspaceBody*split=self.workspaceSplit;if(split.subviews.count!=5)return 13;
     // CI may have a small virtual screen: exercise the exact divider callbacks in
     // a known workspace size, then check both panes and minimum center width.
