@@ -7,8 +7,8 @@
   <key>CFBundleExecutable</key><string>CiapoStudio</string>
   <key>CFBundleIdentifier</key><string>it.ciapo.studio</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.6.0</string>
-  <key>CFBundleVersion</key><string>6</string>
+  <key>CFBundleShortVersionString</key><string>0.7.0</string>
+  <key>CFBundleVersion</key><string>7</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Ciapò Studio usa il microfono solo quando avvii la registrazione vocale.</string>

@@ -1,8 +1,8 @@
-CIAPÒ STUDIO / 0.6
+CIAPÒ STUDIO / 0.7
 Ambiente di composizione MIDI nativo per macOS · Prototipo sperimentale
 
 INSTALLAZIONE
-1. Apri Ciapo_Studio_0.6_Mac.dmg.
+1. Apri Ciapo_Studio_0.7_Mac.dmg.
 2. Trascina Ciapo Studio.app in Applicazioni.
 3. Espelli l'immagine disco e avvia l'app. Puoi sostituire la versione precedente (non modifica i tuoi MIDI).
 Supporta macOS 12+ su Intel e Apple Silicon. Il pacchetto è firmato localmente,
@@ -163,3 +163,14 @@ NOVITÀ 0.6 · ARRANGEMENT & SCORE EDITION
   non altera il MIDI. Disattivalo per una notazione più aderente alla griglia.
 • Progetti con audio editato richiedono 0.6; leggibili i progetti 0.4 e 0.5.
   VST3 diretto non supportato: scegli il formato AU dei plugin.
+
+NOVITÀ 0.7 – MIXER & FX STABILITY
+- Solo e Mute agiscono sul segnale in uscita dal canale, non sul trasporto
+  MIDI/audio: il fader mantiene attivi gli strumenti e ripristina i livelli.
+  I mute espliciti rimangono tali quando si disattiva Solo.
+- EQ e compressore sono aggiornati sul solo canale selezionato, anche dopo
+  l’avvio del motore; insert AU attivo quando si carica un nuovo effetto.
+- Gain fino a +6 dB reale, pan indipendente. Catena stereo per MIDI/audio.
+- Test di regressione con PCM renderizzato: solo/mute, bypass e effetto
+  udibile di EQ, compressore, insert, fader. I plugin di terze parti vanno
+  comunque verificati sul Mac, con le relative librerie e preset.

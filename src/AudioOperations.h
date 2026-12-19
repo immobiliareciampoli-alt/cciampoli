@@ -26,7 +26,7 @@
 }
 - (void)removeAudio:(id)sender {
     (void)sender;if(busy)return;NSInteger idx=[self selectedTrack];AudioClip*c=self.clips[@(idx)];if(!c)return;NSAlert*a=[NSAlert new];a.messageText=@"Rimuovere la traccia audio?";a.informativeText=@"Il file di origine sul Mac non verrà cancellato.";[a addButtonWithTitle:@"Rimuovi"];[a addButtonWithTitle:@"Annulla"];if([a runModal]!=NSAlertFirstButtonReturn)return;
-    [self pause];[self.engine stop];self.sequence=nil;sequenceValid=NO;[self closeEditors];ChannelStrip*s=self.strips[@(idx)];for(AVAudioNode*n in @[(id)c.player,(id)c.converter,(id)s.eq,(id)s.mixer,(id)s.compressor?:[NSNull null],(id)s.insert?:[NSNull null]])if([n isKindOfClass:[AVAudioNode class]]&&[self.engine.attachedNodes containsObject:n])[self.engine detachNode:n];
+    [self pause];[self.engine stop];self.sequence=nil;sequenceValid=NO;[self closeEditors];ChannelStrip*s=self.strips[@(idx)];for(AVAudioNode*n in @[(id)c.player,(id)c.converter,(id)s.eq,(id)s.fader,(id)s.mixer,(id)s.compressor?:[NSNull null],(id)s.insert?:[NSNull null]])if([n isKindOfClass:[AVAudioNode class]]&&[self.engine.attachedNodes containsObject:n])[self.engine detachNode:n];
     [self.strips removeObjectForKey:@(idx)];[self.clips removeObjectForKey:@(idx)];if(clipboardKind==2&&clipboardTrack==idx)clipboardKind=0;working.tracks[idx].events.clear();original.tracks[idx].events.clear();if(visibleTracks.size()==1){Track empty;empty.events={{0,0xff,3,{'P','i','a','n','o'}},{0,0xb0,0,{123,0}}};working.tracks[idx]=empty;original.tracks[idx]=empty;}editUndo.clear();audioUndo.clear();[self.undoChords removeAllObjects];[self refreshTracks:-1];[self ensureStrips];[self rebuildGraph];[self message:@"Traccia audio rimossa dal progetto"];
 }
 - (void)recordVoice:(id)sender {

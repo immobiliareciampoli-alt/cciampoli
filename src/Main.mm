@@ -34,8 +34,11 @@ static NSTimeInterval secondsAt(const Midi&m,double beats){auto t=m.tempos();Tic
 @property(nonatomic,strong) AVAudioUnitEffect *compressor;
 @property(nonatomic,strong) AVAudioUnit *insert;
 @property(nonatomic,strong) AVAudioMixerNode *mixer;
+@property(nonatomic,strong) AVAudioUnitEQ *fader;
 @property(nonatomic) float gainDB,pan,low,mid,high,threshold,headroom,makeup,attack,releaseTime;
 @property(nonatomic) BOOL eqOn,compOn,solo,insertOn;
+- (void)applyVolume:(BOOL)audible;
+- (BOOL)applyEffects;
 - (void)apply:(BOOL)audible;
 @end
 @implementation ChannelStrip
@@ -45,15 +48,51 @@ static NSTimeInterval secondsAt(const Midi&m,double beats){auto t=m.tempos();Tic
     _eq.bands[2].filterType=AVAudioUnitEQFilterTypeHighShelf;_eq.bands[2].frequency=8000;
     for(AVAudioUnitEQFilterParameters *band in _eq.bands)band.bypass=NO;
     _compressor=newCompressor();_mixer=[AVAudioMixerNode new];
+    _fader=[[AVAudioUnitEQ alloc]initWithNumberOfBands:1];_fader.bands[0].bypass=YES;_fader.bypass=NO;
 }return self;}
-- (void)apply:(BOOL)audible{
-    self.mixer.outputVolume=audible?powf(10.f,self.gainDB/20):0;self.mixer.pan=self.pan;
-    self.eq.bypass=!self.eqOn;self.eq.bands[0].gain=self.low;self.eq.bands[1].gain=self.mid;self.eq.bands[2].gain=self.high;
-    if(self.compressor){self.compressor.bypass=!self.compOn;setParam(self.compressor,kDynamicsProcessorParam_Threshold,self.threshold);setParam(self.compressor,kDynamicsProcessorParam_HeadRoom,self.headroom);setParam(self.compressor,kDynamicsProcessorParam_OverallGain,self.makeup);setParam(self.compressor,kDynamicsProcessorParam_AttackTime,self.attack);setParam(self.compressor,kDynamicsProcessorParam_ReleaseTime,self.releaseTime);}
-    if([self.insert isKindOfClass:[AVAudioUnitEffect class]])((AVAudioUnitEffect*)self.insert).bypass=!self.insertOn;
+// Keep upstream instruments, players and inserts rendering during any Solo/Mute.
+- (void)applyVolume:(BOOL)audible{
+    // Gain above unity belongs in a dB gain stage, not outputVolume (0…1).
+    self.fader.globalGain=audible?self.gainDB:-96.f;
+    self.mixer.outputVolume=audible?1.f:0.000001f;
+    self.mixer.pan=self.pan;
 }
+- (BOOL)applyEffects{
+    BOOL ok=YES;
+    self.eq.bands[0].gain=self.low;self.eq.bands[1].gain=self.mid;self.eq.bands[2].gain=self.high;
+    self.eq.bypass=!self.eqOn;
+    if(self.compressor){
+        bool params=true;
+        params &= setParam(self.compressor,kDynamicsProcessorParam_Threshold,self.threshold);
+        params &= setParam(self.compressor,kDynamicsProcessorParam_HeadRoom,self.headroom);
+        params &= setParam(self.compressor,kDynamicsProcessorParam_OverallGain,self.makeup);
+        params &= setParam(self.compressor,kDynamicsProcessorParam_AttackTime,self.attack);
+        params &= setParam(self.compressor,kDynamicsProcessorParam_ReleaseTime,self.releaseTime);
+        self.compressor.AUAudioUnit.shouldBypassEffect=!self.compOn;
+        if(self.compOn&&!params)ok=NO;
+    }
+    // Handles both v2 and v3 AU effects, regardless of Objective-C wrapper class.
+    if(self.insert){
+        @try{self.insert.AUAudioUnit.shouldBypassEffect=!self.insertOn;}
+        @catch(NSException*x){NSLog(@"Insert bypass failed: %@",x);ok=NO;}
+    }
+    return ok;
+}
+- (void)apply:(BOOL)audible{[self applyVolume:audible];[self applyEffects];}
+
 @end
 
+// Connect an explicit stereo route end to end; no direct dry path to master.
+static void connectStrip(AVAudioEngine*engine,ChannelStrip*s,AVAudioNode*source,AVAudioFormat*format){
+    NSMutableArray<AVAudioNode*>*chain=[NSMutableArray arrayWithObjects:source,s.eq,nil];
+    if(s.compressor)[chain addObject:s.compressor];
+    if(s.insert)[chain addObject:s.insert];
+    [chain addObject:s.fader];[chain addObject:s.mixer];
+    for(AVAudioNode*n in chain)if(![engine.attachedNodes containsObject:n])[engine attachNode:n];
+    for(NSUInteger j=1;j<chain.count;j++)[engine connect:chain[j-1] to:chain[j] format:format];
+    [engine connect:s.mixer to:engine.mainMixerNode fromBus:0 toBus:engine.mainMixerNode.nextAvailableInputBus format:format];
+}
+static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!anySolo||solo);}
 #import "Project.h"
 #import "AudioClip.h"
 #include "ArrangementView.h"
@@ -112,7 +151,7 @@ static NSTimeInterval secondsAt(const Midi&m,double beats){auto t=m.tempos();Tic
 @implementation Studio
 - (void)applicationDidFinishLaunching:(NSNotification*)n{
     (void)n;scoreTrack=-1;scoreSnap=2;chartDensity=2;scoreReadable=YES;notationDirty=YES;chartDirty=YES;self.clips=[NSMutableDictionary dictionary];self.undoChords=[NSMutableArray array];self.chordEdits=[NSMutableDictionary dictionary];self.lyrics=[NSMutableDictionary dictionary];self.engine=[AVAudioEngine new];self.strips=[NSMutableDictionary dictionary];self.pluginWindows=[NSMutableDictionary dictionary];self.factories=[NSMutableDictionary dictionary];self.values=[NSMutableDictionary dictionary];self.instruments=[NSMutableArray array];self.effects=[NSMutableArray array];self.instrumentNames=[NSMutableArray array];self.effectNames=[NSMutableArray array];
-    self.window=[[NSWindow alloc]initWithContentRect:NSMakeRect(100,100,1370,810) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];self.window.releasedWhenClosed=NO;self.window.title=@"Ciapò Studio 0.6";self.window.minSize=NSMakeSize(1250,680);self.window.delegate=self;self.window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    self.window=[[NSWindow alloc]initWithContentRect:NSMakeRect(100,100,1370,810) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];self.window.releasedWhenClosed=NO;self.window.title=@"Ciapò Studio 0.7";self.window.minSize=NSMakeSize(1250,680);self.window.delegate=self;self.window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     NSView *root=self.window.contentView;root.wantsLayer=YES;root.layer.backgroundColor=rgb(19,23,29).CGColor;CGFloat W=root.bounds.size.width,H=root.bounds.size.height;
     NSView *bar=box(NSMakeRect(15,H-119,W-30,104),panel());bar.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;[root addSubview:bar];
     [bar addSubview:label(@"Ciapò Studio",NSMakeRect(14,66,235,27),23,ink(),NSFontWeightSemibold)];self.fileName=label(@"Nessun brano",NSMakeRect(16,44,240,20),12,dim());[bar addSubview:self.fileName];
@@ -198,17 +237,37 @@ static NSTimeInterval secondsAt(const Midi&m,double beats){auto t=m.tempos();Tic
 - (void)canvasMode:(NSSegmentedControl*)sender{viewMode=sender.selectedSegment;self.canvas.overview=viewMode==0;self.canvasScroll.hidden=viewMode>=2;self.regionTools.hidden=viewMode>=2;self.notation.hidden=viewMode<2;self.scoreTools.hidden=viewMode!=2;self.leadTools.hidden=viewMode!=3;self.notation.lead=viewMode==3;self.notation.page=0;[self syncInspector];}
 - (void)syncInspector{NSInteger i=[self selectedTrack];ChannelStrip*s=[self selectedStrip];BOOL have=s!=nil;BOOL audio=self.clips[@(i)]!=nil;if(audio&&viewMode==2){viewMode=1;self.modeControl.selectedSegment=1;self.canvas.overview=NO;self.canvasScroll.hidden=NO;self.regionTools.hidden=NO;self.notation.hidden=YES;self.scoreTools.hidden=YES;self.leadTools.hidden=YES;}self.canvas.clips=self.clips;self.canvas.midi=loaded?&working:nullptr;if(self.canvas.selectionTrack!=i)[self.canvas clearRange];self.canvas.track=i;[self.canvas resizeRows];self.trackTitle.stringValue=viewMode==2?@"Score":viewMode==3?@"Accordi e testo":self.canvas.overview?@"Arrangiamento":audio?@"Forma d’onda":i>=0?[NSString stringWithFormat:@"Piano roll · %@",trackName(working,i)]:@"Piano roll";self.inspectorTitle.stringValue=i>=0?trackName(working,i):@"Canale selezionato";
     for(NSControl*c in @[self.instrumentMenu,self.effectMenu,self.channelMenu,self.mute,self.solo,self.eqOn,self.insertOn,self.trackGain,self.pan,self.low,self.mid,self.high,self.timing,self.velocity,self.duration,self.applyAll,self.applyTrack,self.resetButton,self.protect])c.enabled=have&&!busy;
-    self.instrumentMenu.enabled=have&&!audio&&!busy;self.channelMenu.enabled=have&&!audio&&!busy;self.applyTrack.enabled=have&&!audio&&!busy;self.audioPositionButton.enabled=audio&&!busy;self.recordButton.enabled=recording||!busy;self.instrumentButton.enabled=have&&!audio&&s.instrument&&!busy;self.effectButton.enabled=have&&s.insert&&!busy;for(NSControl*c in @[self.compOn,self.threshold,self.headroom,self.makeup,self.attack,self.releaseSlider])c.enabled=have&&s.compressor&&!busy;
+    self.instrumentMenu.enabled=have&&!audio&&!busy;self.channelMenu.enabled=have&&!audio&&!busy;self.applyTrack.enabled=have&&!audio&&!busy;self.audioPositionButton.enabled=audio&&!busy;self.recordButton.enabled=recording||!busy;self.instrumentButton.enabled=have&&!audio&&s.instrument&&!busy;self.effectButton.enabled=have&&s.insert&&!busy;self.insertOn.enabled=have&&s.insert&&!busy;for(NSControl*c in @[self.compOn,self.threshold,self.headroom,self.makeup,self.attack,self.releaseSlider])c.enabled=have&&s.compressor&&!busy;
     self.playButton.enabled=sequenceValid&&!busy;self.exportMenu.enabled=loaded&&!busy;
     if(have){self.trackGain.floatValue=s.gainDB;self.pan.floatValue=s.pan;self.low.floatValue=s.low;self.mid.floatValue=s.mid;self.high.floatValue=s.high;self.threshold.floatValue=s.threshold;self.headroom.floatValue=s.headroom;self.makeup.floatValue=s.makeup;self.attack.floatValue=s.attack;self.releaseSlider.floatValue=s.releaseTime;self.mute.state=working.tracks[i].muted?NSControlStateValueOn:NSControlStateValueOff;self.solo.state=s.solo?NSControlStateValueOn:NSControlStateValueOff;self.eqOn.state=s.eqOn?NSControlStateValueOn:NSControlStateValueOff;self.compOn.state=s.compOn?NSControlStateValueOn:NSControlStateValueOff;self.insertOn.state=s.insertOn?NSControlStateValueOn:NSControlStateValueOff;[self.channelMenu selectItemAtIndex:working.tracks[i].route+1];}
     [self selectMenu:self.instrumentMenu unit:s.instrument list:self.instruments];[self selectMenu:self.effectMenu unit:s.insert list:self.effects];[self updateValueLabels];[self.canvas setNeedsDisplay:YES];if(viewMode>=2)[self refreshNotation];
 }
 - (void)selectMenu:(NSPopUpButton*)menu unit:(AVAudioUnit*)u list:(NSArray<NSValue*>*)list{NSInteger item=0;if(u){AudioComponentDescription a=u.audioComponentDescription;for(NSUInteger i=0;i<list.count;i++){AudioComponentDescription d;[list[i] getValue:&d size:sizeof(d)];if(a.componentType==d.componentType&&a.componentSubType==d.componentSubType&&a.componentManufacturer==d.componentManufacturer){item=i+1;break;}}}[menu selectItemAtIndex:item];}
 - (void)updateValueLabels{NSArray<NSSlider*>*sl=@[self.trackGain,self.pan,self.low,self.mid,self.high,self.threshold,self.headroom,self.makeup,self.attack,self.releaseSlider,self.timing,self.velocity,self.duration];for(NSSlider*s in sl){double v=s.doubleValue;NSString*t;if(s.tag==2)t=fabs(v)<.015?@"Centro":[NSString stringWithFormat:@"%@ %.0f%%",v<0?@"L":@"R",fabs(v)*100];else if(s.tag==9||s.tag==10)t=[NSString stringWithFormat:@"%.0f ms",v*1000];else if(s.tag==11)t=[NSString stringWithFormat:@"±%.0f ms",v];else if(s.tag==12)t=[NSString stringWithFormat:@"±%.0f",v];else if(s.tag==13)t=[NSString stringWithFormat:@"±%.0f%%",v];else t=[NSString stringWithFormat:@"%+.1f dB",v];self.values[@(s.tag)].stringValue=t;}}
-- (void)sliderChanged:(NSSlider*)sender{[self updateValueLabels];ChannelStrip*s=[self selectedStrip];if(!s||sender.tag>10)return;float v=sender.floatValue;switch(sender.tag){case 1:s.gainDB=v;break;case 2:s.pan=v;break;case 3:s.low=v;break;case 4:s.mid=v;break;case 5:s.high=v;break;case 6:s.threshold=v;break;case 7:s.headroom=v;break;case 8:s.makeup=v;break;case 9:s.attack=v;break;case 10:s.releaseTime=v;break;}[self applyMix];}
+- (void)sliderChanged:(NSSlider*)sender{[self updateValueLabels];ChannelStrip*s=[self selectedStrip];if(!s||sender.tag>10)return;float v=sender.floatValue;switch(sender.tag){case 1:s.gainDB=v;break;case 2:s.pan=v;break;case 3:s.low=v;break;case 4:s.mid=v;break;case 5:s.high=v;break;case 6:s.threshold=v;break;case 7:s.headroom=v;break;case 8:s.makeup=v;break;case 9:s.attack=v;break;case 10:s.releaseTime=v;break;}if(sender.tag<=2)[self applyMix];else [self updateStripEffects:s];}
 - (void)preset:(NSButton*)sender{if(sender.tag==0){self.timing.doubleValue=12;self.velocity.doubleValue=7;self.duration.doubleValue=5;}else if(sender.tag==1){self.timing.doubleValue=16;self.velocity.doubleValue=4;self.duration.doubleValue=8;}else{self.timing.doubleValue=5;self.velocity.doubleValue=3;self.duration.doubleValue=2;}[self updateValueLabels];}
-- (void)mixToggle:(NSButton*)sender{NSInteger i=[self selectedTrack];if(i<0)return;ChannelStrip*s=self.strips[@(i)];BOOL on=sender.state==NSControlStateValueOn;switch(sender.tag){case 1:working.tracks[i].muted=on;break;case 2:s.solo=on;break;case 3:s.eqOn=on;break;case 4:s.compOn=on;break;case 5:s.insertOn=on;break;}[self applyMix];}
-- (void)applyMix{BOOL any=NO;for(NSNumber*i in self.strips)if(self.strips[i].solo)any=YES;for(NSNumber*i in self.strips){ChannelStrip*s=self.strips[i];[s apply:!working.tracks[i.unsignedIntegerValue].muted&&(!any||s.solo)];}self.engine.mainMixerNode.outputVolume=self.master.floatValue;[self.table reloadData];}
+- (void)mixToggle:(NSButton*)sender{NSInteger i=[self selectedTrack];if(i<0)return;ChannelStrip*s=self.strips[@(i)];BOOL on=sender.state==NSControlStateValueOn;switch(sender.tag){case 1:working.tracks[i].muted=on;break;case 2:s.solo=on;break;case 3:s.eqOn=on;break;case 4:s.compOn=on;break;case 5:s.insertOn=on;break;}if(sender.tag<=2)[self applyMix];else [self updateStripEffects:s];}
+- (void)updateStripEffects:(ChannelStrip*)s{
+    if(!s)return;
+    @try{if(![s applyEffects]&&self.engine.isRunning)[self message:@"Alcuni parametri FX non sono stati accettati dall’Audio Unit"]; }
+    @catch(NSException*x){[self message:x.reason];}
+}
+- (BOOL)applyAllEffects{
+    BOOL ok=YES;
+    for(ChannelStrip*s in self.strips.allValues){
+        @try{if(![s applyEffects])ok=NO;}
+        @catch(NSException*x){NSLog(@"FX: %@",x);ok=NO;}
+    }
+    return ok;
+}
+- (void)applyMix{
+    BOOL any=NO;
+    for(size_t i:visibleTracks)if(self.strips[@(i)].solo)any=YES;
+    for(size_t i:visibleTracks){ChannelStrip*s=self.strips[@(i)];[s applyVolume:stripAudible(working.tracks[i].muted,s.solo,any)];}
+    self.engine.mainMixerNode.outputVolume=self.master.floatValue;
+    if(self.table.numberOfRows>0&&self.table.numberOfColumns>0)
+        [self.table reloadDataForRowIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0,self.table.numberOfRows)] columnIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0,self.table.numberOfColumns)]];
+}
 - (void)masterChanged:(id)sender{(void)sender;self.engine.mainMixerNode.outputVolume=self.master.floatValue;}
 - (void)scan:(id)sender{(void)sender;if(busy)return;[self scanType:kAudioUnitType_MusicDevice list:self.instruments names:self.instrumentNames];[self scanType:kAudioUnitType_Effect list:self.effects names:self.effectNames];[self.instrumentMenu removeAllItems];[self.instrumentMenu addItemWithTitle:@"Nessuno strumento"];[self.instrumentMenu addItemsWithTitles:self.instrumentNames];[self.effectMenu removeAllItems];[self.effectMenu addItemWithTitle:@"Nessun effetto"];[self.effectMenu addItemsWithTitles:self.effectNames];[self syncInspector];[self message:[NSString stringWithFormat:@"%lu strumenti, %lu effetti AU rilevati",(unsigned long)self.instruments.count,(unsigned long)self.effects.count]];}
 - (void)scanType:(OSType)type list:(NSMutableArray*)list names:(NSMutableArray<NSString*>*)names{[list removeAllObjects];[names removeAllObjects];AudioComponentDescription filter={};filter.componentType=type;AudioComponent comp=NULL;while((comp=AudioComponentFindNext(comp,&filter))){AudioComponentDescription d={};if(AudioComponentGetDescription(comp,&d)!=noErr)continue;CFStringRef cf=NULL;if(AudioComponentCopyName(comp,&cf)!=noErr||!cf)continue;NSString*name=CFBridgingRelease(cf);if([names containsObject:name])name=[NSString stringWithFormat:@"%@ (%lu)",name,(unsigned long)names.count+1];[names addObject:name];[list addObject:[NSValue valueWithBytes:&d objCType:@encode(AudioComponentDescription)]];}}
@@ -221,9 +280,10 @@ static NSTimeInterval secondsAt(const Midi&m,double beats){auto t=m.tempos();Tic
 - (void)seek:(double)b resume:(BOOL)resume{if(!loaded||busy)return;BOOL was=transportRunning;[self pause];cursor=std::clamp(b,0.,(double)working.end()/working.ppq);if(self.sequence)self.sequence.currentPositionInBeats=cursor;if(was&&resume&&cursor<(double)working.end()/working.ppq)[self startPlayback];[self tick:nil];}
 - (void)toggle:(id)sender{(void)sender;if(!sequenceValid||busy)return;if(transportRunning){[self pause];[self message:@"In pausa"];return;}if(cursor>=(double)working.end()/working.ppq)cursor=0;[self startPlayback];}
 - (void)startPlayback{if(!sequenceValid||busy)return;NSError*e=nil;if(!self.engine.isRunning&&![self.engine startAndReturnError:&e]){[self message:e.localizedDescription];return;}@try{
+    BOOL effectsOK=[self applyAllEffects];[self applyMix];
     playStartSeconds=TempoClock(working).seconds(cursor);NSMutableArray<AudioClip*>*scheduled=[NSMutableArray array];for(AudioClip*c in self.clips.allValues)if([c scheduleFrom:playStartSeconds engineRate:[self.engine.mainMixerNode outputFormatForBus:0].sampleRate])[scheduled addObject:c];
     self.sequence.currentPositionInBeats=cursor;[self.sequence prepareToPlay];if(![self.sequence startAndReturnError:&e]&&!self.clips.count){[self message:e.localizedDescription];return;}
-    uint64_t host=mach_absolute_time()+[AVAudioTime hostTimeForSeconds:.005];AVAudioTime*t=[AVAudioTime timeWithHostTime:host];for(AudioClip*c in scheduled)[c.player playAtTime:t];playStarted=NSProcessInfo.processInfo.systemUptime+.005;transportRunning=YES;self.playButton.title=@"❚❚ Pausa";[self message:@"Riproduzione in corso"];
+    uint64_t host=mach_absolute_time()+[AVAudioTime hostTimeForSeconds:.005];AVAudioTime*t=[AVAudioTime timeWithHostTime:host];for(AudioClip*c in scheduled)[c.player playAtTime:t];playStarted=NSProcessInfo.processInfo.systemUptime+.005;transportRunning=YES;self.playButton.title=@"❚❚ Pausa";[self message:effectsOK?@"Riproduzione in corso":@"Riproduzione · alcuni parametri FX non sono stati accettati"];
     }@catch(NSException*x){[self pause];[self message:x.reason];}}
 - (void)tick:(NSTimer*)t{(void)t;if(!loaded)return;
     if(self.capture){MixCapture*c=self.capture;if(c->failed.load()){[self finishBounce:NO];return;}if(c->written.load()>=c.limit){[self finishBounce:YES];return;}double percent=100.*c->written.load()/std::max<int64_t>(1,c.limit);[self message:[NSString stringWithFormat:@"Esportazione WAV · %.0f%% · Stop per annullare",percent]];if(NSProcessInfo.processInfo.systemUptime-playStarted>TempoClock(working).seconds((double)working.end()/working.ppq)+12){[self finishBounce:NO];return;}}
@@ -233,14 +293,21 @@ static NSTimeInterval secondsAt(const Midi&m,double beats){auto t=m.tempos();Tic
     self.canvas.beat=cursor;[self.canvas resizeRows];[self.canvas setNeedsDisplay:YES];if(viewMode>=2){self.notation.beat=cursor;if(transportRunning){NSInteger page=[self.notation pageForBeat:cursor];if(self.notation.page!=page){self.notation.page=page;[self updatePageLabels];}}[self.notation setNeedsDisplay:YES];}double secs=TempoClock(working).seconds(cursor);self.counter.stringValue=[NSString stringWithFormat:@"%02d:%02d · %.1f beat",(int)secs/60,(int)secs%60,cursor+1];self.tempo.stringValue=[NSString stringWithFormat:@"%.1f BPM",60000000./working.tempoAt((Tick)(cursor*working.ppq))];}
 - (void)attach:(AVAudioNode*)node{if(node&&![self.engine.attachedNodes containsObject:node])[self.engine attachNode:node];}
 - (void)rebuildGraph{[self pause];[self.engine stop];self.sequence=nil;sequenceValid=NO;
-    @try{for(AudioClip*c in self.clips.allValues){for(AVAudioNode*n in @[c.player,c.converter])if([self.engine.attachedNodes containsObject:n])[self.engine disconnectNodeOutput:n];}for(ChannelStrip*s in self.strips.allValues){for(AVAudioNode*n in @[(id)s.instrument?:[NSNull null],s.eq,(id)s.compressor?:[NSNull null],(id)s.insert?:[NSNull null],s.mixer])if([n isKindOfClass:[AVAudioNode class]]&&[self.engine.attachedNodes containsObject:n])[self.engine disconnectNodeOutput:n];}
-        for(NSNumber*i in self.strips){ChannelStrip*s=self.strips[i];AudioClip*c=self.clips[i];if(!s.instrument&&!c)continue;if(c){[self attach:c.player];[self attach:c.converter];[self.engine connect:c.player to:c.converter format:c.file.processingFormat];}NSMutableArray<AVAudioNode*>*chain=[NSMutableArray arrayWithObjects:c?(AVAudioNode*)c.converter:(AVAudioNode*)s.instrument,s.eq,nil];if(s.compressor)[chain addObject:s.compressor];if(s.insert)[chain addObject:s.insert];[chain addObject:s.mixer];for(AVAudioNode*n in chain)[self attach:n];for(NSUInteger j=1;j<chain.count;j++)[self.engine connect:chain[j-1] to:chain[j] format:nil];[self.engine connect:s.mixer to:self.engine.mainMixerNode fromBus:0 toBus:self.engine.mainMixerNode.nextAvailableInputBus format:nil];}
-        [self applyMix];[self rebuildSequence];
+    @try{for(AudioClip*c in self.clips.allValues){for(AVAudioNode*n in @[c.player,c.converter])if([self.engine.attachedNodes containsObject:n])[self.engine disconnectNodeOutput:n];}for(ChannelStrip*s in self.strips.allValues){for(AVAudioNode*n in @[(id)s.instrument?:[NSNull null],s.eq,(id)s.compressor?:[NSNull null],(id)s.insert?:[NSNull null],s.fader,s.mixer])if([n isKindOfClass:[AVAudioNode class]]&&[self.engine.attachedNodes containsObject:n])[self.engine disconnectNodeOutput:n];}
+        double rate=[self.engine.mainMixerNode outputFormatForBus:0].sampleRate;
+        AVAudioFormat*stereo=[[AVAudioFormat alloc]initStandardFormatWithSampleRate:rate>0?rate:44100 channels:2];
+        for(size_t index:visibleTracks){
+            NSNumber*i=@(index);ChannelStrip*s=self.strips[i];AudioClip*c=self.clips[i];
+            if(!s||(!s.instrument&&!c))continue;
+            if(c){[self attach:c.player];[self attach:c.converter];[self.engine connect:c.player to:c.converter format:c.file.processingFormat];}
+            connectStrip(self.engine,s,c?(AVAudioNode*)c.converter:(AVAudioNode*)s.instrument,stereo);
+        }
+        [self applyMix];[self applyAllEffects];[self rebuildSequence];
     }@catch(NSException*e){[self message:e.reason];sequenceValid=NO;}[self syncInspector];}
 - (void)rebuildSequence{notationDirty=YES;chartDirty=YES;[self pause];self.sequence=nil;sequenceValid=NO;if(!loaded||visibleTracks.empty()){[self syncInspector];return;}try{
         Midi normalized=sequencerMidi(working);NSError*e=nil;self.sequence=[[AVAudioSequencer alloc]initWithAudioEngine:self.engine];if(![self.sequence loadFromData:dataFor(normalized) options:AVMusicSequenceLoadSMF_PreserveTracks error:&e]){[self message:e.localizedDescription];[self syncInspector];return;}
         NSArray<AVMusicTrack*>*tracks=self.sequence.tracks;NSInteger offset=tracks.count==visibleTracks.size()+1?1:0;if(tracks.count!=(NSInteger)visibleTracks.size()+offset){[self message:@"Impossibile associare le tracce MIDI agli strumenti"];[self syncInspector];return;}
-        for(size_t j=0;j<visibleTracks.size();j++){ChannelStrip*s=self.strips[@(visibleTracks[j])];AVMusicTrack*t=tracks[j+offset];if(s.instrument)t.destinationAudioUnit=s.instrument;else t.muted=YES;}if(offset)tracks[0].muted=YES;
+        for(size_t j=0;j<visibleTracks.size();j++){ChannelStrip*s=self.strips[@(visibleTracks[j])];AVMusicTrack*t=tracks[j+offset];if(s.instrument){t.destinationAudioUnit=s.instrument;t.muted=NO;t.soloed=NO;}else t.muted=YES;}if(offset)tracks[0].muted=YES;
         cursor=std::clamp(cursor,0.,(double)working.end()/working.ppq);self.sequence.currentPositionInBeats=cursor;sequenceValid=YES;
     }catch(const std::exception&e){[self message:ns(e.what())];}[self syncInspector];[self tick:nil];}
 
@@ -308,11 +375,11 @@ static NSTimeInterval secondsAt(const Midi&m,double beats){auto t=m.tempos();Tic
     AudioComponentDescription d;[list[n-1]getValue:&d size:sizeof(d)];[self pause];busy=YES;[self syncInspector];[self message:@"Caricamento Audio Unit…"];
     [AVAudioUnit instantiateWithComponentDescription:d options:(AudioComponentInstantiationOptions)0 completionHandler:^(AVAudioUnit*u,NSError*e){dispatch_async(dispatch_get_main_queue(),^{self->busy=NO;if(!u){[self syncInspector];[self message:e.localizedDescription?:@"Impossibile caricare Audio Unit"];return;}[self replaceUnit:u strip:s index:i effect:effect];});}];}
 - (void)replaceUnit:(AVAudioUnit*)u strip:(ChannelStrip*)s index:(NSInteger)i effect:(BOOL)effect{[self pause];[self.engine stop];self.sequence=nil;sequenceValid=NO;NSString*k=[NSString stringWithFormat:@"%@-%ld",effect?@"fx":@"instrument",(long)i];[self.pluginWindows[k]close];[self.pluginWindows removeObjectForKey:k];[self.factories removeObjectForKey:k];AVAudioUnit*old=effect?s.insert:s.instrument;
-    @try{if(old&&[self.engine.attachedNodes containsObject:old])[self.engine detachNode:old];if(effect)s.insert=u;else s.instrument=u;[self rebuildGraph];if(sequenceValid)[self message:u?[NSString stringWithFormat:@"%@ · %@",trackName(working,i),u.name]:@"Audio Unit rimosso"];}@catch(NSException*ex){[self message:ex.reason];} }
+    @try{if(old&&[self.engine.attachedNodes containsObject:old])[self.engine detachNode:old];BOOL oldInsertOn=s.insertOn;if(effect){s.insert=u;if(u)s.insertOn=YES;}else s.instrument=u;[self rebuildGraph];if(!sequenceValid&&u){if([self.engine.attachedNodes containsObject:u])[self.engine detachNode:u];if(effect){s.insert=old;s.insertOn=oldInsertOn;}else s.instrument=old;[self rebuildGraph];[self message:@"Audio Unit incompatibile con questa catena stereo · precedente ripristinato"];return;}if(sequenceValid)[self message:u?[NSString stringWithFormat:@"%@ · %@",trackName(working,i),u.name]:@"Audio Unit rimosso"];}@catch(NSException*ex){[self message:ex.reason];} }
 - (void)openInstrument:(id)sender{(void)sender;[self openEditor:NO];}
 - (void)openEffect:(id)sender{(void)sender;[self openEditor:YES];}
 - (void)showEditor:(NSView*)view controller:(NSViewController*)controller unit:(AVAudioUnit*)unit key:(NSString*)key{if(!view){[self message:@"Questo Audio Unit non espone una finestra personalizzata."];return;}NSSize s=view.frame.size;if(s.width<100||s.height<100)s=NSMakeSize(850,580);NSWindow*w=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,s.width,s.height)styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];w.releasedWhenClosed=NO;w.title=unit.name;if(controller)w.contentViewController=controller;else w.contentView=view;self.pluginWindows[key]=w;[w center];[w makeKeyAndOrderFront:nil];}
-- (void)openEditor:(BOOL)effect{NSInteger i=[self selectedTrack];ChannelStrip*s=[self selectedStrip];AVAudioUnit*u=effect?s.insert:s.instrument;if(!u)return;NSString*k=[NSString stringWithFormat:@"%@-%ld",effect?@"fx":@"instrument",(long)i];if(self.pluginWindows[k]){[self.pluginWindows[k]makeKeyAndOrderFront:nil];return;}if(!self.engine.isRunning){NSError*e=nil;[self.engine startAndReturnError:&e];}
+- (void)openEditor:(BOOL)effect{NSInteger i=[self selectedTrack];ChannelStrip*s=[self selectedStrip];AVAudioUnit*u=effect?s.insert:s.instrument;if(!u)return;NSString*k=[NSString stringWithFormat:@"%@-%ld",effect?@"fx":@"instrument",(long)i];if(self.pluginWindows[k]){[self.pluginWindows[k]makeKeyAndOrderFront:nil];return;}if(!self.engine.isRunning){NSError*e=nil;if(![self.engine startAndReturnError:&e]){[self message:e.localizedDescription];return;}[self applyAllEffects];[self applyMix];}
     AudioUnit au=u.audioUnit;UInt32 size=0;Boolean writable=false;if(AudioUnitGetPropertyInfo(au,kAudioUnitProperty_CocoaUI,kAudioUnitScope_Global,0,&size,&writable)==noErr&&size>=sizeof(AudioUnitCocoaViewInfo)){std::vector<uint8_t>buf(size);if(AudioUnitGetProperty(au,kAudioUnitProperty_CocoaUI,kAudioUnitScope_Global,0,buf.data(),&size)==noErr){AudioUnitCocoaViewInfo*v=(AudioUnitCocoaViewInfo*)buf.data();NSURL*url=(__bridge NSURL*)v->mCocoaAUViewBundleLocation;NSString*className=(__bridge NSString*)v->mCocoaAUViewClass[0];NSBundle*b=[NSBundle bundleWithURL:url];Class c=[b classNamed:className];NSView*view=nil;if(c&&[c instancesRespondToSelector:@selector(uiViewForAudioUnit:withSize:)]){id<AUCocoaUIBase>factory=[[c alloc]init];self.factories[k]=factory;view=[factory uiViewForAudioUnit:au withSize:NSMakeSize(1060,620)];}size_t n=(size-sizeof(CFURLRef))/sizeof(CFStringRef);for(size_t j=0;j<n;j++)if(v->mCocoaAUViewClass[j])CFRelease(v->mCocoaAUViewClass[j]);if(v->mCocoaAUViewBundleLocation)CFRelease(v->mCocoaAUViewBundleLocation);if(view){[self showEditor:view controller:nil unit:u key:k];return;}}}
     [u.AUAudioUnit requestViewControllerWithCompletionHandler:^(AUViewControllerBase*vc){dispatch_async(dispatch_get_main_queue(),^{ChannelStrip*current=self.strips[@(i)];if((effect?current.insert:current.instrument)==u&&!self.pluginWindows[k])[self showEditor:vc.view controller:vc unit:u key:k];});}];}
 #include "StudioOperations.h"
@@ -329,7 +396,7 @@ static int audioSelfTest(const char *file){@autoreleasepool{@try{
     NSData*d=[NSData dataWithContentsOfFile:[NSString stringWithUTF8String:file]];if(!d.length)return 3;auto p=(const uint8_t*)d.bytes;Midi m=read(Bytes(p,p+d.length));Midi norm=sequencerMidi(m);
     AVAudioEngine*e=[AVAudioEngine new];AVAudioSequencer*seq=[[AVAudioSequencer alloc]initWithAudioEngine:e];NSError*err=nil;if(![seq loadFromData:dataFor(norm) options:AVMusicSequenceLoadSMF_PreserveTracks error:&err]){fprintf(stderr,"MIDI import: %s\n",err.localizedDescription.UTF8String);return 4;}
     NSUInteger want=norm.tracks.size()-1,n=seq.tracks.count;fprintf(stdout,"AVAudioSequencer: %lu tracks from %lu musical tracks\n",(unsigned long)n,(unsigned long)want);if(n!=want&&n!=want+1)return 5;
-    NSMutableArray<ChannelStrip*>*strips=[NSMutableArray array];for(NSUInteger i=0;i<want;i++){ChannelStrip*s=[ChannelStrip new];s.instrument=defaultInstrument();if(!s.instrument||!s.compressor)return 6;[strips addObject:s];for(AVAudioNode*node in @[s.instrument,s.eq,s.compressor,s.mixer])[e attachNode:node];[e connect:s.instrument to:s.eq format:nil];[e connect:s.eq to:s.compressor format:nil];[e connect:s.compressor to:s.mixer format:nil];[e connect:s.mixer to:e.mainMixerNode fromBus:0 toBus:e.mainMixerNode.nextAvailableInputBus format:nil];seq.tracks[i+(n==want+1?1:0)].destinationAudioUnit=s.instrument;s.pan=i?.5:-.5;s.low=3;s.compOn=YES;[s apply:YES];if(fabs(s.mixer.pan-s.pan)>.01||fabs(s.eq.bands[0].gain-3)>.01||!setParam(s.compressor,kDynamicsProcessorParam_Threshold,-18))return 7;}
+    NSMutableArray<ChannelStrip*>*strips=[NSMutableArray array];for(NSUInteger i=0;i<want;i++){ChannelStrip*s=[ChannelStrip new];s.instrument=defaultInstrument();if(!s.instrument||!s.compressor)return 6;[strips addObject:s];double rate=[e.mainMixerNode outputFormatForBus:0].sampleRate;connectStrip(e,s,s.instrument,[[AVAudioFormat alloc]initStandardFormatWithSampleRate:rate>0?rate:44100 channels:2]);seq.tracks[i+(n==want+1?1:0)].destinationAudioUnit=s.instrument;s.pan=i?.5:-.5;s.low=3;s.compOn=YES;[s apply:YES];if(fabs(s.mixer.pan-s.pan)>.01||fabs(s.eq.bands[0].gain-3)>.01||!setParam(s.compressor,kDynamicsProcessorParam_Threshold,-18))return 7;}
     if(want>1&&seq.tracks[n-1].destinationAudioUnit==seq.tracks[n-2].destinationAudioUnit)return 8;fprintf(stdout,"Audio graph: independent instruments, channel mixers, EQ, compressor and MIDI destinations passed.\n");return 0;
 }@catch(NSException*x){fprintf(stderr,"Audio graph: %s\n",x.reason.UTF8String);return 9;}}}
 static int scoreSelfTest(const char *file,const char *folder){@autoreleasepool{
@@ -354,9 +421,9 @@ static int mediaSelfTest(){@autoreleasepool{@try{try{
     AVAudioPCMBuffer*tone=[[AVAudioPCMBuffer alloc]initWithPCMFormat:mono frameCapacity:12000];tone.frameLength=12000;for(AVAudioFrameCount i=0;i<tone.frameLength;i++)tone.floatChannelData[0][i]=.3f*sin(2*M_PI*440*i/48000.);if(![file writeFromBuffer:tone error:&e])return 4;file=nil;
     AudioClip*c=[[AudioClip alloc]initWithManagedURL:src name:@"Test tone" start:.05 error:&e];if(!c){fprintf(stderr,"clip: %s\n",e.localizedDescription.UTF8String);return 5;}if(c.duration<.249||c.duration>.251||*std::max_element(c->peaks.begin(),c->peaks.end())<.2)return 6;
     AVAudioEngine*engine=[AVAudioEngine new];ChannelStrip*s=[ChannelStrip new];s.gainDB=0;AVAudioFormat*stereo=[[AVAudioFormat alloc]initStandardFormatWithSampleRate:48000 channels:2];
-    for(AVAudioNode*n in @[c.player,c.converter,s.eq,s.compressor,s.mixer])[engine attachNode:n];[engine connect:c.player to:c.converter format:c.file.processingFormat];[engine connect:c.converter to:s.eq format:stereo];[engine connect:s.eq to:s.compressor format:stereo];[engine connect:s.compressor to:s.mixer format:stereo];[engine connect:s.mixer to:engine.mainMixerNode format:stereo];[s apply:YES];
+    for(AVAudioNode*n in @[c.player,c.converter])[engine attachNode:n];[engine connect:c.player to:c.converter format:c.file.processingFormat];connectStrip(engine,s,c.converter,stereo);[s apply:YES];
     if(![engine enableManualRenderingMode:AVAudioEngineManualRenderingModeOffline format:stereo maximumFrameCount:1024 error:&e]||![engine startAndReturnError:&e]){fprintf(stderr,"engine: %s\n",e.localizedDescription.UTF8String);return 7;}
-    if(!ciapo::region::splitAudio(c->regions,.175,48000))return 8;if(![c scheduleFrom:0 engineRate:48000])return 8;[c.player play];AVAudioPCMBuffer*b=[[AVAudioPCMBuffer alloc]initWithPCMFormat:engine.manualRenderingFormat frameCapacity:1024];
+    [s apply:YES];if(!ciapo::region::splitAudio(c->regions,.175,48000))return 8;if(![c scheduleFrom:0 engineRate:48000])return 8;[c.player play];AVAudioPCMBuffer*b=[[AVAudioPCMBuffer alloc]initWithPCMFormat:engine.manualRenderingFormat frameCapacity:1024];
     NSURL*out=mediaTemp(@"wav");MixCapture*cap=[[MixCapture alloc]initWithURL:out format:engine.manualRenderingFormat duration:.42 error:&e];if(!cap){fprintf(stderr,"capture: %s\n",e.localizedDescription.UTF8String);return 9;}double early=0,late=0;int loops=0;
     while(cap->written.load()<cap.limit&&loops++<100){AVAudioFrameCount n=(AVAudioFrameCount)std::min<int64_t>(1024,cap.limit-cap->written.load());AVAudioEngineManualRenderingStatus status=[engine renderOffline:n toBuffer:b error:&e];if(status!=AVAudioEngineManualRenderingStatusSuccess){fprintf(stderr,"render: %ld %s\n",(long)status,e.localizedDescription.UTF8String);return 10;}int64_t start=cap->written.load();for(AVAudioFrameCount i=0;i<b.frameLength;i++){double v=fabs(b.floatChannelData[0][i]);if(start+i<1000)early=std::max(early,v);if(start+i>4800&&start+i<10000)late=std::max(late,v);}[cap consume:b];}
     [c.player stop];[engine stop];cap.file=nil;if(cap->failed.load()||cap->written.load()!=cap.limit||early>.02||late<.02){fprintf(stderr,"render levels: early %f late %f frames %lld\n",early,late,(long long)cap->written.load());return 11;}
@@ -364,4 +431,38 @@ static int mediaSelfTest(){@autoreleasepool{@try{try{
     Midi m;m.tracks.resize(2);m.tracks[0].events={{0,0xff,0x51,{7,161,32}}};m.tracks[1].events={{0,0xb0,0,{123,0}},{480,0xff,0x2f,{}}};NSData*project=encodeProject(m,m,@{@"strips":@{},@"audio":audioRecords(@{@1:c})},&e);Midi a,z;NSDictionary*decoded=decodeProject(project,a,z);auto restored=restoreAudio(decoded[@"audio"],z);AudioClip*copy=restored[@1];if(!copy||fabs(copy.startSeconds-.05)>.001||copy.file.length!=c.file.length||copy->regions.size()!=2)return 13;
     fprintf(stdout,"Audio media: decoded WAV, waveform, independent graph, delayed sample playback, rendered 24-bit WAV, embedded project audio roundtrip passed.\n");return 0;
 }catch(const std::exception&ex){fprintf(stderr,"Audio media: %s\n",ex.what());return 14;}}@catch(NSException*x){fprintf(stderr,"Audio media: %s\n",x.reason.UTF8String);return 15;}}}
-int main(int argc,const char*argv[]){if(argc==2&&std::string(argv[1])=="--media-self-test")return mediaSelfTest();if(argc==3&&std::string(argv[1])=="--project-self-test")return projectSelfTest(argv[2]);if(argc==3&&std::string(argv[1])=="--audio-self-test")return audioSelfTest(argv[2]);if(argc==4&&std::string(argv[1])=="--score-self-test")return scoreSelfTest(argv[2],argv[3]);@autoreleasepool{NSApplication*app=[NSApplication sharedApplication];[app setActivationPolicy:NSApplicationActivationPolicyRegular];Studio*d=[Studio new];app.delegate=d;[app run];}return 0;}
+// Regression test measures rendered PCM, not simply GUI properties or AU setters.
+static int mixerSelfTest(){@autoreleasepool{@try{
+    AVAudioEngine*e=[AVAudioEngine new];AVAudioFormat*fmt=[[AVAudioFormat alloc]initStandardFormatWithSampleRate:48000 channels:2];NSError*err=nil;
+    ChannelStrip*a=[ChannelStrip new],*b=[ChannelStrip new];
+    if(!a.compressor||!b.compressor)return 3;
+    a.gainDB=b.gainDB=-6;a.pan=-1;b.pan=1;a.eqOn=b.eqOn=NO;
+    AVAudioUnitEQ*insert=[[AVAudioUnitEQ alloc]initWithNumberOfBands:1];insert.bands[0].bypass=YES;insert.globalGain=-12;a.insert=insert;a.insertOn=NO;
+    AVAudioPlayerNode*pa=[AVAudioPlayerNode new],*pb=[AVAudioPlayerNode new];
+    connectStrip(e,a,pa,fmt);connectStrip(e,b,pb,fmt);
+    if(![e enableManualRenderingMode:AVAudioEngineManualRenderingModeOffline format:fmt maximumFrameCount:1024 error:&err]||![e startAndReturnError:&err]){fprintf(stderr,"Mixer engine: %s\n",err.localizedDescription.UTF8String);return 4;}
+    if(![a applyEffects]||![b applyEffects])return 5;
+    auto volume=[&](BOOL muteA,BOOL muteB,BOOL soloA,BOOL soloB){a.solo=soloA;b.solo=soloB;BOOL any=soloA||soloB;[a applyVolume:stripAudible(muteA,soloA,any)];[b applyVolume:stripAudible(muteB,soloB,any)];};
+    volume(NO,NO,NO,NO);e.mainMixerNode.outputVolume=1;
+    AVAudioPCMBuffer*ta=[[AVAudioPCMBuffer alloc]initWithPCMFormat:fmt frameCapacity:48000],*tb=[[AVAudioPCMBuffer alloc]initWithPCMFormat:fmt frameCapacity:48000];
+    ta.frameLength=tb.frameLength=48000;
+    for(int c=0;c<2;c++)for(int i=0;i<48000;i++){ta.floatChannelData[c][i]=.5f*sin(2*M_PI*80*i/48000.);tb.floatChannelData[c][i]=.35f*sin(2*M_PI*440*i/48000.);}
+    [pa scheduleBuffer:ta atTime:nil options:AVAudioPlayerNodeBufferLoops completionHandler:nil];[pb scheduleBuffer:tb atTime:nil options:AVAudioPlayerNodeBufferLoops completionHandler:nil];[pa play];[pb play];
+    AVAudioPCMBuffer*buf=[[AVAudioPCMBuffer alloc]initWithPCMFormat:fmt frameCapacity:1024];
+    auto rms=[&](const char*stage)->std::pair<double,double>{double energy[2]={};size_t n=0;for(int k=0;k<24;k++){NSError*renderError=nil;auto status=[e renderOffline:1024 toBuffer:buf error:&renderError];if(status!=AVAudioEngineManualRenderingStatusSuccess)throw std::runtime_error("Offline render failed");if(k>=16){for(int c=0;c<2;c++)for(AVAudioFrameCount i=0;i<buf.frameLength;i++){double v=buf.floatChannelData[c][i];energy[c]+=v*v;}n+=buf.frameLength;}}std::pair<double,double>r={sqrt(energy[0]/n),sqrt(energy[1]/n)};fprintf(stdout,"%s: %.6f %.6f\n",stage,r.first,r.second);return r;};
+    auto base=rms("Dry");if(base.first<.05||base.second<.05)return 6;
+    auto close=[](double x,double y){return fabs(x-y)<std::max(.004,y*.12);};
+    volume(NO,NO,YES,NO);auto solo=rms("Solo A");if(!close(solo.first,base.first)||solo.second>.0001)return 7;
+    volume(NO,NO,NO,NO);auto back=rms("Solo off");if(!close(back.first,base.first)||!close(back.second,base.second))return 8;
+    volume(NO,YES,YES,NO);volume(NO,YES,NO,NO);auto muted=rms("Solo off, B explicitly muted");if(!close(muted.first,base.first)||muted.second>.0001)return 9;
+    volume(NO,NO,YES,YES);auto both=rms("Both soloed");if(!close(both.first,base.first)||!close(both.second,base.second))return 10;
+    volume(NO,NO,NO,NO);a.insertOn=YES;if(![a applyEffects])return 11;auto wet=rms("Insert active");if(wet.first>base.first*.45||!close(wet.second,base.second))return 12;
+    a.insertOn=NO;[a applyEffects];auto dry=rms("Insert bypass");if(!close(dry.first,base.first)||!close(dry.second,base.second))return 13;
+    a.compOn=YES;a.threshold=-35;a.headroom=1;a.attack=.001;a.releaseTime=.05;if(![a applyEffects])return 14;auto comp=rms("Compressor active");if(comp.first>base.first*.8||!close(comp.second,base.second))return 15;
+    a.compOn=NO;[a applyEffects];auto uncomp=rms("Compressor bypass");if(!close(uncomp.first,base.first)||!close(uncomp.second,base.second))return 16;
+    a.eqOn=YES;a.low=-12;[a applyEffects];auto eq=rms("EQ active");if(eq.first>base.first*.8||!close(eq.second,base.second))return 17;
+    a.eqOn=NO;[a applyEffects];auto noeq=rms("EQ bypass");if(!close(noeq.first,base.first)||!close(noeq.second,base.second))return 18;
+    a.gainDB=0;[a applyVolume:YES];auto unity=rms("Fader unity");a.gainDB=6;[a applyVolume:YES];auto boost=rms("Fader +6 dB");if(boost.first<unity.first*1.7||!close(boost.second,base.second))return 19;
+    [pa stop];[pb stop];[e stop];fprintf(stdout,"Mixer rendered PCM: isolated live insert, compressor and EQ; independent mute/solo restoration and +6 dB gain passed.\n");return 0;
+}@catch(NSException*x){fprintf(stderr,"Mixer: %s\n",x.reason.UTF8String);return 20;}}}
+int main(int argc,const char*argv[]){if(argc==2&&std::string(argv[1])=="--mixer-self-test")return mixerSelfTest();if(argc==2&&std::string(argv[1])=="--media-self-test")return mediaSelfTest();if(argc==3&&std::string(argv[1])=="--project-self-test")return projectSelfTest(argv[2]);if(argc==3&&std::string(argv[1])=="--audio-self-test")return audioSelfTest(argv[2]);if(argc==4&&std::string(argv[1])=="--score-self-test")return scoreSelfTest(argv[2],argv[3]);@autoreleasepool{NSApplication*app=[NSApplication sharedApplication];[app setActivationPolicy:NSApplicationActivationPolicyRegular];Studio*d=[Studio new];app.delegate=d;[app run];}return 0;}
