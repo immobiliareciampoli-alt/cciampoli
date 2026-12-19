@@ -81,7 +81,7 @@
     if(!ready){[self message:e.localizedDescription?:@"Impossibile inizializzare il microfono"];self.recorder=nil;[[NSFileManager defaultManager]removeItemAtURL:u error:NULL];return;}
     NSTimeInterval maxDuration=std::min(1800.,(AUDIO_CAP-[self audioBytes]-4096)/176400.);if(![self.recorder recordForDuration:maxDuration]){[self message:@"Registrazione non avviata"];self.recorder=nil;[[NSFileManager defaultManager]removeItemAtURL:u error:NULL];return;}
     recording=YES;recordStarted=NSProcessInfo.processInfo.systemUptime;
-    if(backing)[self startPlayback];else {transportRunning=YES;playStarted=recordStarted;playStartSeconds=recordOffset;}
+    if(backing)[self startPlayback];else {transportRunning=YES;playStarted=recordStarted;playStartSeconds=recordOffset;if(self.clickEnabled&&[self prepareClick]){NSError*clickError=nil;if(self.engine.isRunning||[self.engine startAndReturnError:&clickError])[self startClickFrom:recordOffset host:mach_absolute_time()+[AVAudioTime hostTimeForSeconds:.01]];}}
     busy=YES;self.recordButton.title=@"■ Fine REC";[self syncInspector];[self message:@"● Registrazione microfono in corso · Stop per terminare"];
 }
 - (void)finishRecording {

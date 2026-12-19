@@ -147,3 +147,8 @@ static NSMutableDictionary<NSNumber*,AudioClip*>* restoreAudio(id obj,const Midi
     if(failed.load())return;int64_t remain=_limit-written.load();if(remain<=0)return;AVAudioFrameCount orig=b.frameLength;AVAudioFrameCount n=(AVAudioFrameCount)std::min<int64_t>(remain,orig);if(!n)return;b.frameLength=n;NSError*e=nil;BOOL ok=[_file writeFromBuffer:b error:&e];b.frameLength=orig;if(ok)written.fetch_add(n);else failed=true;
 }
 @end
+
+// Analyse the first 90 seconds of selected media without disturbing the live player.
+static ciapo::tempo::Estimate estimateAudioTempo(AudioClip*c,NSError**error){
+    AVAudioFile*f=[[AVAudioFile alloc]initForReading:c.url commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:error];if(!f)return {};double rate=f.processingFormat.sampleRate;int hop=std::max(1,(int)llround(rate/100.));AVAudioPCMBuffer*b=[[AVAudioPCMBuffer alloc]initWithPCMFormat:f.processingFormat frameCapacity:4096];std::vector<double>energy;double sum=0;int count=0;if(!c->regions.empty())f.framePosition=c->regions.front().first;int64_t remaining=std::min<int64_t>(f.length-f.framePosition,llround(rate*90));if(!c->regions.empty())remaining=std::min(remaining,c->regions.front().count);while(remaining>0){if(![f readIntoBuffer:b frameCount:(AVAudioFrameCount)std::min<int64_t>(remaining,4096) error:error]||!b.frameLength)return {};for(AVAudioFrameCount i=0;i<b.frameLength;i++){for(AVAudioChannelCount k=0;k<b.format.channelCount;k++){double x=b.floatChannelData[k][i];if(std::isfinite(x))sum+=x*x;}if(++count==hop){energy.push_back(sum/(hop*b.format.channelCount));sum=0;count=0;}}remaining-=b.frameLength;}return ciapo::tempo::estimate(energy,rate/hop);
+}

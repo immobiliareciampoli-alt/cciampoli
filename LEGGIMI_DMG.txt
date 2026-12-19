@@ -1,4 +1,4 @@
-CIAPÒ STUDIO / 0.9.4
+CIAPÒ STUDIO / 0.9.5
 Ambiente di composizione MIDI nativo per macOS · Prototipo sperimentale
 
 INSTALLAZIONE
@@ -229,3 +229,5 @@ NOVITÀ 0.9.3 – PIANO ROLL EDITABILE
 
 NOVITÀ 0.9.4 – FORME D’ONDA STEREO
 Ogni regione mostra due corsie separate L e R, in arrangiamento e nell’editor. Lo stereo usa picchi reali distinti; il mono è etichettato e rappresentato su entrambi i lati senza inventare stereo.
+
+0.9.5: comandi di traccia compatti con rotativi Volume e Pan, M/S, FX; metronomo sincronizzato al tempo del progetto, escluso dall’esportazione WAV; clic sul BPM per stimare il tempo della regione audio selezionata e cambiare la griglia e la velocità MIDI. La stima è indicativa, può confondere tempo doppio/metà; non modifica la velocità dei file audio.
