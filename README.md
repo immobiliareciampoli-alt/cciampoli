@@ -1,4 +1,4 @@
-# Ciapò Studio 0.8 — Track Mixer & Drag Edition
+# Ciapò Studio 0.9 — Workspace & Voice Edition
 
 Prototipo macOS per composizione MIDI, piano roll, Score, MusicXML e PDF, accordi e testo, mixer multitraccia e Audio Units. Progetti .ciapo con MIDI originale e modificato, mixer, stato AU quando disponibile e supporti audio incorporati.
 
@@ -16,3 +16,5 @@ e quantizzazione visiva del ritmo facoltativa.
 0.7: mixer and FX stability, stereo channel routing, live solo/mute, signal-based regression tests.
 
 0.8: per-track mixer controls, serial AU chains, automatic play restoration after graph changes, stereo recording, audio drag-and-drop and undo selection.
+
+0.9: optional multichannel mixer with live meters, shared region editor, track order and icons, timestamped vocal lyrics alignment.

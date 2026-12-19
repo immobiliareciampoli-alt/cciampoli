@@ -8,6 +8,8 @@
 
 @interface Canvas:NSView
 @property(nonatomic,assign) Midi*midi;
+@property(nonatomic,assign) const std::vector<size_t>*trackOrder;
+@property(nonatomic,strong) NSDictionary<NSNumber*,NSString*>*trackIcons;
 @property(nonatomic,strong) NSDictionary<NSNumber*,AudioClip*>*clips;
 @property(nonatomic,strong) NSMutableDictionary<NSNumber*,NSNumber*>*heights;
 @property(nonatomic) NSInteger track,selectionTrack;
@@ -19,6 +21,7 @@
 @property(nonatomic,copy) void(^splitAt)(double);
 @property(nonatomic,copy) NSMenu*(^regionMenu)(NSInteger);
 @property(nonatomic,copy) void(^dropFiles)(NSArray<NSURL*>*,double,NSInteger);
+@property(nonatomic,copy) void(^openRegionEditor)(NSInteger,double,double);
 @property(nonatomic,copy) void(^moveAudioRegion)(NSInteger,NSInteger,double,double,double);
 - (void)resetView;
 - (void)resizeRows;
@@ -39,7 +42,7 @@
 - (BOOL)isFlipped{return YES;}
 - (BOOL)acceptsFirstResponder{return YES;}
 - (void)resetView{[self.heights removeAllObjects];self.zoom=1;self.originBeat=0;self.selectionTrack=-1;self.selectionStart=self.selectionEnd=0;[self resizeRows];}
-- (std::vector<size_t>)rows{std::vector<size_t>a;if(self.midi)for(size_t i=0;i<self.midi->tracks.size();i++)if(self.midi->tracks[i].musical())a.push_back(i);return a;}
+- (std::vector<size_t>)rows{if(self.trackOrder)return *self.trackOrder;std::vector<size_t>a;if(self.midi)for(size_t i=0;i<self.midi->tracks.size();i++)if(self.midi->tracks[i].musical())a.push_back(i);return a;}
 - (CGFloat)left{ return self.overview?124:50; }
 - (CGFloat)rowHeight:(size_t)idx count:(size_t)count {NSNumber*n=self.heights[@(idx)];return n?std::clamp<CGFloat>(n.doubleValue,44,340):count==1?148:76;}
 - (CGFloat)viewportHeight {return std::max<CGFloat>(80,self.enclosingScrollView?self.enclosingScrollView.contentSize.height:self.bounds.size.height);}
@@ -85,7 +88,7 @@
     [self clampOrigin];Midi&m=*self.midi;TempoClock clock(m);NSDictionary*sm=@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:10 weight:NSFontWeightMedium],NSForegroundColorAttributeName:dim()};
     if(self.overview){
         auto rows=[self rows];CGFloat y=top;for(size_t j=0;j<rows.size();j++){size_t i=rows[j];CGFloat rh=[self rowHeight:i count:rows.size()];NSColor*c=trackColor(j);[(i==(size_t)self.track?rgb(39,47,54):rgb(30,35,42))setFill];NSRectFill(NSMakeRect(0,y,w,rh-1));[rgb(41,47,55)setFill];NSRectFill(NSMakeRect(0,y,l-1,rh-1));[c setFill];NSRectFill(NSMakeRect(4,y+7,3,rh-14));
-            [trackName(m,i) drawInRect:NSMakeRect(12,y+9,l-18,18)withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightSemibold],NSForegroundColorAttributeName:ink()}];NSString*type=self.clips[@(i)]?@"AUDIO":@"MIDI";[type drawAtPoint:NSMakePoint(12,y+29) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:9 weight:NSFontWeightMedium],NSForegroundColorAttributeName:dim()}];
+            [[NSString stringWithFormat:@"%@ %@",self.trackIcons[@(i)]?: (self.clips[@(i)]?@"〰":@"♪"),trackName(m,i)] drawInRect:NSMakeRect(12,y+9,l-18,18)withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightSemibold],NSForegroundColorAttributeName:ink()}];NSString*type=self.clips[@(i)]?@"AUDIO":@"MIDI";[type drawAtPoint:NSMakePoint(12,y+29) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:9 weight:NSFontWeightMedium],NSForegroundColorAttributeName:dim()}];
             AudioClip*clip=self.clips[@(i)];if(clip)[self paintWave:clip clock:clock y:y h:rh];else{
                 auto notes=m.tracks[i].notes();auto cuts=ciapo::region::boundaries(m.tracks[i]);int low=127,high=0;for(auto&n:notes){low=std::min(low,n.pitch);high=std::max(high,n.pitch);}if(high-low<12){low=std::max(0,low-6);high=std::min(127,high+6);}double range=std::max(12,high-low);
                 [NSGraphicsContext saveGraphicsState];NSRectClip(NSMakeRect(l,y,w-l,rh));for(size_t k=1;k<cuts.size();k++){CGFloat a=[self xBeat:(double)cuts[k-1]/m.ppq],b=[self xBeat:(double)cuts[k]/m.ppq];if(b<=a)continue;NSRect q=NSMakeRect(a+1,y+3,std::max<CGFloat>(1,b-a-2),rh-6);[[c colorWithAlphaComponent:.16]setFill];NSRectFillUsingOperation(q,NSCompositingOperationSourceOver);[[c colorWithAlphaComponent:.55]setStroke];[[NSBezierPath bezierPathWithRoundedRect:q xRadius:4 yRadius:4]stroke];if(b-a>85&&rh>60&&a>=l)[trackName(m,i) drawInRect:NSMakeRect(a+7,y+7,b-a-14,15)withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:10 weight:NSFontWeightMedium],NSForegroundColorAttributeName:c}];}
@@ -121,9 +124,9 @@
     if(self.scissors&&idx>=0){if(self.splitAt)self.splitAt(b);return;}if(p.y<32){[self clearRange];if(self.seek)self.seek(b);return;}if(idx<0)return;
     if(e.clickCount>=2){double a=0,z=[self totalBeats];AudioClip*c=self.clips[@(idx)];if(c){TempoClock clock(*self.midi);double sec=clock.seconds(b);BOOL found=NO;for(auto&r:c->regions)if(sec>=r.at&&sec<r.end(c.file.processingFormat.sampleRate)){a=clock.beat(std::max(0.,r.at));z=clock.beat(r.end(c.file.processingFormat.sampleRate));found=YES;break;}if(!found){[self clearRange];return;}}
         else{auto bounds=ciapo::region::boundaries(self.midi->tracks[idx]);Tick tick=llround(b*self.midi->ppq);auto next=std::upper_bound(bounds.begin(),bounds.end(),tick);if(next==bounds.end()||next==bounds.begin()){[self clearRange];return;}a=(double)*std::prev(next)/self.midi->ppq;z=(double)*next/self.midi->ppq;}
-        self.selectionTrack=idx;self.selectionStart=a;self.selectionEnd=z;if(self.rangeChanged)self.rangeChanged();[self setNeedsDisplay:YES];return;}
+        self.selectionTrack=idx;self.selectionStart=a;self.selectionEnd=z;if(self.rangeChanged)self.rangeChanged();[self setNeedsDisplay:YES];if(self.overview&&self.openRegionEditor)self.openRegionEditor(idx,a,z);return;}
     if(self.moveAudioRegion&&self.clips[@(idx)]&&!(e.modifierFlags&NSEventModifierFlagShift)){
-        AudioClip*c=self.clips[@(idx)];TempoClock clock(*self.midi);double sec=clock.seconds(b);
+        AudioClip*c=self.clips[@(idx)];TempoClock clock(*self.midi);double sec=clock.seconds([self beatAt:p.x snap:NO]);
         for(auto&r:c->regions)if(sec>=r.at&&sec<r.end(c.file.processingFormat.sampleRate)){
             _movingAudio=YES;_moved=NO;_moveSource=idx;_moveTarget=idx;_moveStart=clock.beat(std::max(0.,r.at));_moveEnd=clock.beat(r.end(c.file.processingFormat.sampleRate));_moveDestination=_moveStart;_anchorBeat=b;_pointerX=p.x;
             self.selectionTrack=idx;self.selectionStart=_moveStart;self.selectionEnd=_moveEnd;if(self.rangeChanged)self.rangeChanged();[self setNeedsDisplay:YES];return;

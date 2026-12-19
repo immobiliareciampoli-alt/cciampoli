@@ -1,8 +1,8 @@
-CIAPÒ STUDIO / 0.8
+CIAPÒ STUDIO / 0.9
 Ambiente di composizione MIDI nativo per macOS · Prototipo sperimentale
 
 INSTALLAZIONE
-1. Apri Ciapo_Studio_0.8_Mac.dmg.
+1. Apri Ciapo_Studio_0.9_Mac.dmg.
 2. Trascina Ciapo Studio.app in Applicazioni.
 3. Espelli l'immagine disco e avvia l'app. Puoi sostituire la versione precedente (non modifica i tuoi MIDI).
 Supporta macOS 12+ su Intel e Apple Silicon. Il pacchetto è firmato localmente,
@@ -195,3 +195,19 @@ NOVITÀ 0.8 – TRACK MIXER & DRAG EDITION
   alla versione 0.7 conserva una copia del progetto precedente.
 - Limiti esistenti: 32 tracce, 16 audio, 200 MB totali. Le catene FX dipendono
   da compatibilità, memoria e capacità del Mac.
+
+NOVITÀ 0.9 – WORKSPACE & VOICE
+- Mixer (Cmd+M): finestra richiamabile con fader verticali, pan, M/S, FX,
+  master e livelli stereo in tempo reale. Comandi sincronizzati con le tracce.
+- Doppio clic sulla regione o sulla traccia: editor con forbici, selezione,
+  split, copia, incolla, ritaglio, zoom e Annulla. Le modifiche agiscono
+  sul progetto corrente; Salva progetto chiude l’editor solo dopo successo.
+- Trascina le intestazioni nella lista per riordinare; matita per rinominare,
+  menu contestuale per scegliere icone. Ordine e icone nel progetto.
+- Accordi + testo > Riconosci voce: riconoscimento locale Apple se
+  disponibile (autorizzazione macOS, nessun invio della voce), oppure
+  OpenAI con chiave API e consenso. Tempi di parola locali, tempi di frase
+  OpenAI approssimati sulle battute. Le voci cantate necessitano revisione.
+  Offset, tagli e tempo del progetto vengono considerati per il leggio.
+  Per l’AI si invia una copia mono a 16 kHz, max 12 minuti per analisi.
+  Il costo API è separato da ChatGPT. Nessuna chiave memorizzata.
