@@ -32,4 +32,4 @@ Il programma di preparazione scarica i campioni dai siti pubblici e verifica i b
 - DRSKit — DrumGizmo team (Lars Muldjord, Bent Bisballe Nyeng), kit di Jes Eiler / DRSDrums, port SFZ di kinwie, CC BY 4.0; stereo one-shots preparati da Intuzu per Audizer. https://audizer.com/free-drum-kits/drs-kit/ — https://drumgizmo.org/wiki/doku.php?id=kits:drskit
 - Quando si pubblica un brano con questi campioni, indicare nei crediti: **Drum samples provided by DrumGizmo.org**.
 - Modifiche Ciapò: selezione delle registrazioni, trimming, bilanciamento delle dinamiche, EQ, miscela dei microfoni per Bedroom, variazione di accordatura del campione medio della cassa Bedroom, conversione PCM 16-bit. Licenze complete nella cartella Licenses del pacchetto. Il riferimento audio privato non è incorporato né pubblicato.
-- Framework JUCE 7.0.12. Build sperimentale per test personale; prima di una distribuzione commerciale verificare la licenza JUCE applicabile e firma/notarizzazione.
+- Framework JUCE 8.0.6. Build sperimentale per test personale; prima di una distribuzione commerciale verificare la licenza JUCE applicabile e firma/notarizzazione.
