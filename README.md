@@ -1,4 +1,4 @@
-# Ciapò Studio 0.9.8 — MIDI Drawing Edition
+# Ciapò Studio 0.9.9 — Tempo Sync Edition
 
 Prototipo macOS per composizione MIDI, piano roll, Score, MusicXML e PDF, accordi e testo, mixer multitraccia e Audio Units. Progetti .ciapo con MIDI originale e modificato, mixer, stato AU quando disponibile e supporti audio incorporati.
 
@@ -35,3 +35,5 @@ e quantizzazione visiva del ritmo facoltativa.
 0.9.7: Piano roll a selezione libera, modifica multipla, velocity grafica e numerica, quantizzazione con forza/swing/terzine/durata, e render offline del master con WAV 16/24 bit, AIFF 24 bit, M4A AAC e MIDI. I plugin di terze parti devono supportare il rendering offline.
 
 0.9.8: ascolto della nota reale cliccando la velocity, modifica verticale e disegno continuo della dinamica lungo la corsia, forbici a trascinamento con anteprima e un solo annulla per gesto.
+
+0.9.9: sincronizzazione tempo in entrambe le direzioni, time stretch audio con AVAudioUnitTimePitch e punti manuali per variazioni di BPM. Il render genera nuove copie audio interne (l’originale non cambia); annullabile. I punti si indicano in secondi assoluti e beat, con stima BPM come punto di partenza.

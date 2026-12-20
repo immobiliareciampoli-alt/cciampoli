@@ -1,4 +1,4 @@
-CIAPÒ STUDIO / 0.9.8
+CIAPÒ STUDIO / 0.9.9
 Ambiente di composizione MIDI nativo per macOS · Prototipo sperimentale
 
 INSTALLAZIONE
@@ -265,3 +265,15 @@ NOVITÀ 0.9.8 — GESTI MIDI
   ogni gesto, anteprima in salmone, rilascio del mouse per confermare.
   Rispetta la griglia quando cade dentro la nota; ⌥ per il taglio libero.
 • Un solo Cmd-Z annulla ciascun tratto di pennello o forbici.
+
+NOVITÀ 0.9.9 — TEMPO E SINCRONIZZAZIONE
+• Clic su BPM: cambia il tempo del progetto; scegli se adattare anche l’audio.
+  WAV e MIDI seguono il nuovo click; pitch dell’audio invariato.
+• Allinea traccia audio al metronomo: BPM d’origine o punti secondo;beat.
+• Per catturare punti, posiziona il cursore (⌥ per evitare la griglia),
+  quindi Cmd-K e scrivi il beat musicale desiderato. Ripeti in più sezioni.
+• Metronomo segue l’esecuzione: con punti 0;1, 2.05;5 ecc. crea la mappa BPM,
+  preservando i tempi assoluti dell’audio e (entro 1 tick) del MIDI.
+• Time Stretch crea una copia audio interna, non tocca i file originali.
+  Rapporto consentito 0,5×–2×, limiti audio del progetto invariati. Cmd-Z
+  annulla. Per ottenere buoni risultati, usa punti musicali distanziati.
