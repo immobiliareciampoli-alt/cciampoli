@@ -93,7 +93,9 @@
         if(vals[0]<20||vals[0]>300||vals[2]<1||fabs(vals[1])>7200){[self message:@"Valori tempo fuori gamma"];return;}points={{vals[1],vals[2]-1},{vals[1]+4*60/vals[0],vals[2]+3}};
     }
     if(![self editTempoAnchors:points title:@"Allinea audio al metronomo" explanation:@"Ogni riga: secondi assoluti nella timeline originale ; beat di destinazione. Aggiungi punti nelle zone che accelerano o rallentano. Le note MIDI e la griglia rimangono invariate. La copia audio mantiene l’intonazione."])return;
-    try{auto map=ciapo::sync::audioMap(working,points);std::map<size_t,ciapo::sync::Map> maps{{(size_t)i,map}};[self applyTempoStretch:working maps:maps];}catch(const std::exception&ex){[self message:ns(ex.what())];}
+    try{auto map=ciapo::sync::audioMap(working,points);std::map<size_t,ciapo::sync::Map> maps{{(size_t)i,map}};
+        if(self.clips.count>1){NSAlert*a=[NSAlert new];a.messageText=@"Applica la stessa mappa audio";a.informativeText=@"Se le tracce sono stem della stessa esecuzione, applica gli stessi punti a tutte per conservarne l’allineamento.";[a addButtonWithTitle:@"Traccia selezionata"];[a addButtonWithTitle:@"Tutte le tracce audio"];[a addButtonWithTitle:@"Annulla"];NSModalResponse r=[a runModal];if(r==NSAlertThirdButtonReturn)return;if(r==NSAlertSecondButtonReturn)for(NSNumber*k in self.clips)maps[k.unsignedIntegerValue]=map;}
+        [self applyTempoStretch:working maps:maps];}catch(const std::exception&ex){[self message:ns(ex.what())];}
 }
 - (void)followRecordedTempo:(id)sender{
     (void)sender;if(!loaded||busy)return;[self pause];auto points=tempoAnchors;AudioClip*c=self.clips[@([self selectedTrack])];

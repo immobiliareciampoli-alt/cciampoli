@@ -277,3 +277,5 @@ NOVITÀ 0.9.9 — TEMPO E SINCRONIZZAZIONE
 • Time Stretch crea una copia audio interna, non tocca i file originali.
   Rapporto consentito 0,5×–2×, limiti audio del progetto invariati. Cmd-Z
   annulla. Per ottenere buoni risultati, usa punti musicali distanziati.
+• Mixer a righe: master, volumi, pan e meter stereo orizzontali.
+  La stessa mappa audio può essere applicata a tutte le tracce stem.

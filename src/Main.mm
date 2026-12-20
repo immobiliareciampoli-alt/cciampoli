@@ -139,9 +139,14 @@ struct BounceEvent { int64_t frame; size_t track; Event event; };
 @property(nonatomic) float l,r;
 @end
 @implementation CiapoMeter
-- (void)drawRect:(NSRect)dirty{(void)dirty;NSRect b=self.bounds;[rgb(16,23,29)setFill];NSRectFill(b);
-    for(int ch=0;ch<2;ch++){float v=ch?self.r:self.l;double db=20*log10(std::max(1e-6f,v));CGFloat fill=std::clamp((db+60)/60.,0.,1.);CGFloat w=(b.size.width-5)/2;NSRect r=NSMakeRect(2+ch*(w+1),2,w,(b.size.height-4)*fill);[(db> -3?rgb(239,145,91):rgb(113,211,183)) setFill];NSRectFill(r);}
+- (void)drawRect:(NSRect)dirty{(void)dirty;NSRect b=self.bounds;[rgb(29,32,34)setFill];[[NSBezierPath bezierPathWithRoundedRect:b xRadius:3 yRadius:3]fill];
+    for(int ch=0;ch<2;ch++){float v=ch?self.r:self.l;double db=20*log10(std::max(1e-6f,v));CGFloat fill=std::clamp((db+60)/60.,0.,1.);CGFloat h=(b.size.height-5)/2;NSRect rail=NSMakeRect(2,2+(1-ch)*(h+1),std::max<CGFloat>(1,b.size.width-4),h);[rgb(54,58,60)setFill];[[NSBezierPath bezierPathWithRoundedRect:rail xRadius:2 yRadius:2]fill];NSRect level=rail;level.size.width*=fill;[(db> -3?rgb(196,158,113):rgb(137,166,151))setFill];if(level.size.width>0)[[NSBezierPath bezierPathWithRoundedRect:level xRadius:2 yRadius:2]fill];}
 }
+@end
+@interface CiapoMixerList:NSView
+@end
+@implementation CiapoMixerList
+- (BOOL)isFlipped{return YES;}
 @end
 // A persistent workspace surface with draggable separators, independent of AppKit's
 // automatic split-view resizing (which can re-distribute panes during a drag).
@@ -510,7 +515,7 @@ struct BounceEvent { int64_t frame; size_t track; Event event; };
         [self.table reloadDataForRowIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0,self.table.numberOfRows)] columnIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0,self.table.numberOfColumns)]];
     [self refreshMixerPanel];
 }
-- (void)masterChanged:(id)sender{(void)sender;self.engine.mainMixerNode.outputVolume=self.master.floatValue;for(NSView*v in self.mixerCards[@(-1)].subviews)if([v.identifier isEqual:@"masterFader"])((NSSlider*)v).doubleValue=self.master.doubleValue;}
+- (void)masterChanged:(id)sender{(void)sender;if(busy)return;self.engine.mainMixerNode.outputVolume=self.master.floatValue;[self refreshMixerMaster];}
 - (void)scan:(id)sender{(void)sender;if(busy)return;[self scanType:kAudioUnitType_MusicDevice list:self.instruments names:self.instrumentNames];[self scanType:kAudioUnitType_Effect list:self.effects names:self.effectNames];[self.instrumentMenu removeAllItems];[self.instrumentMenu addItemWithTitle:@"Nessuno strumento"];[self.instrumentMenu addItemsWithTitles:self.instrumentNames];[self.effectMenu removeAllItems];[self.effectMenu addItemWithTitle:@"Nessun effetto"];[self.effectMenu addItemsWithTitles:self.effectNames];[self syncInspector];[self message:[NSString stringWithFormat:@"%lu strumenti, %lu effetti AU rilevati",(unsigned long)self.instruments.count,(unsigned long)self.effects.count]];}
 - (void)scanType:(OSType)type list:(NSMutableArray*)list names:(NSMutableArray<NSString*>*)names{[list removeAllObjects];[names removeAllObjects];AudioComponentDescription filter={};filter.componentType=type;AudioComponent comp=NULL;while((comp=AudioComponentFindNext(comp,&filter))){AudioComponentDescription d={};if(AudioComponentGetDescription(comp,&d)!=noErr)continue;CFStringRef cf=NULL;if(AudioComponentCopyName(comp,&cf)!=noErr||!cf)continue;NSString*name=CFBridgingRelease(cf);if([names containsObject:name])name=[NSString stringWithFormat:@"%@ (%lu)",name,(unsigned long)names.count+1];[names addObject:name];[list addObject:[NSValue valueWithBytes:&d objCType:@encode(AudioComponentDescription)]];}}
 - (void)pause{[self.clickPlayer stop];if(transportRunning){cursor=TempoClock(working).beat(playStartSeconds+std::max(0.,NSProcessInfo.processInfo.systemUptime-playStarted));transportRunning=NO;}if(self.sequence.isPlaying)[self.sequence stop];for(AudioClip*c in self.clips.allValues)[c.player stop];[self panic];self.playButton.title=@"▶ Riproduci";}
@@ -741,6 +746,8 @@ struct BounceEvent { int64_t frame; size_t track; Event event; };
     if(![self editPianoTrack:i note:-1 start:start duration:working.ppq/4 pitch:pitch velocity:90 channel:target.channel remove:NO])return 36;
 
     [self toggleMixer:nil];if(!self.mixerWindow||self.mixerCards.count!=visibleTracks.size()+1)return 10;
+    for(NSView*card in self.mixerCards.allValues)for(NSView*v in card.subviews)if([v isKindOfClass:NSSlider.class]||[v isKindOfClass:CiapoMeter.class])if(NSWidth(v.frame)<=NSHeight(v.frame)||!NSContainsRect(card.bounds,v.frame))return 80;
+    fprintf(stdout,"Mixer: master and channels use horizontal sliders and compact stereo meters.\n");
     NSURL*url=mediaTemp(@"ciapo");if(![self saveProjectTo:url]||self.editorWindow||self.canvas!=self.mainCanvas||[self selectedTrack]!=i)return 11;
     Midi a,b;NSDictionary*record=decodeProject([NSData dataWithContentsOfURL:url],a,b);[[NSFileManager defaultManager]removeItemAtURL:url error:NULL];
     if(!ciapo::edit::sameNote(b.tracks[i].notes().back(),working.tracks[i].notes().back())||b.tracks[i].notes()[0].pitch!=working.tracks[i].notes()[0].pitch||[[record[@"trackOrder"] lastObject] integerValue]!=i||![record[@"icons"][@(i).stringValue] isEqual:@"🎹"])return 12;
@@ -785,6 +792,7 @@ struct BounceEvent { int64_t frame; size_t track; Event event; };
 }
 - (void)windowDidResignKey:(NSNotification*)n{if(n.object==self.window||n.object==self.editorWindow){[self.canvas cancelPianoInteraction];[self stopPianoPreview];}}
 - (BOOL)windowShouldClose:(NSWindow*)sender{return sender!=self.window?YES:[self confirmReplace];}
+- (void)windowDidResize:(NSNotification*)n{if(n.object==self.mixerWindow)[self refreshMixerPanel];}
 - (void)windowWillClose:(NSNotification*)n{if(n.object==self.editorWindow)[self didCloseRegionEditor];else if(n.object==self.mixerWindow){[self removeMixerTaps];self.mixerWindow=nil;self.mixerCards=nil;self.mixerScroll=nil;self.mixerSignature=nil;}}
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)sender{(void)sender;return self.window.isVisible&&![self confirmReplace]?NSTerminateCancel:NSTerminateNow;}
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)app{(void)app;return YES;}

@@ -37,3 +37,4 @@ e quantizzazione visiva del ritmo facoltativa.
 0.9.8: ascolto della nota reale cliccando la velocity, modifica verticale e disegno continuo della dinamica lungo la corsia, forbici a trascinamento con anteprima e un solo annulla per gesto.
 
 0.9.9: sincronizzazione tempo in entrambe le direzioni, time stretch audio con AVAudioUnitTimePitch e punti manuali per variazioni di BPM. Il render genera nuove copie audio interne (l’originale non cambia); annullabile. I punti si indicano in secondi assoluti e beat, con stima BPM come punto di partenza.
+Mixer 0.9.9: righe compatte, fader volume e pan orizzontali, master orizzontale, meter stereo orizzontali, palette grafite e salvia. La stessa mappa audio si può applicare agli stem simultanei.

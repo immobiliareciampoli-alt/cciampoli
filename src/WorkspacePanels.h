@@ -39,43 +39,52 @@
 }
 - (void)toggleMixer:(id)sender{
     (void)sender;if(self.mixerWindow){[self.mixerWindow close];return;}
-    NSPanel*w=[[NSPanel alloc]initWithContentRect:NSMakeRect(0,0,1130,440)styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
-    w.releasedWhenClosed=NO;w.title=@"Ciapò Studio · Mixer multicanale";w.minSize=NSMakeSize(660,440);w.delegate=self;w.appearance=self.window.appearance;self.mixerWindow=w;
-    NSView*root=w.contentView;root.wantsLayer=YES;root.layer.backgroundColor=rgb(19,23,29).CGColor;CGFloat W=root.bounds.size.width,H=root.bounds.size.height;
-    NSTextField*h=label(@"Mixer",NSMakeRect(14,H-39,145,27),19,ink(),NSFontWeightSemibold);h.autoresizingMask=NSViewMinYMargin;[root addSubview:h];
-    NSButton*close=btn(@"Chiudi mixer",NSMakeRect(W-135,H-39,120,28),self,@selector(toggleMixer:));close.autoresizingMask=NSViewMinXMargin|NSViewMinYMargin;[root addSubview:close];
-    NSScrollView*scroll=[[NSScrollView alloc]initWithFrame:NSMakeRect(9,9,W-18,H-57)];scroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;scroll.hasHorizontalScroller=YES;scroll.autohidesScrollers=NO;scroll.drawsBackground=NO;[root addSubview:scroll];self.mixerScroll=scroll;
+    NSPanel*w=[[NSPanel alloc]initWithContentRect:NSMakeRect(0,0,1000,378)styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
+    w.releasedWhenClosed=NO;w.title=@"Ciapò Studio · Mixer";w.minSize=NSMakeSize(750,255);w.delegate=self;w.appearance=self.window.appearance;self.mixerWindow=w;
+    NSView*root=w.contentView;root.wantsLayer=YES;root.layer.backgroundColor=rgb(25,28,30).CGColor;CGFloat W=root.bounds.size.width,H=root.bounds.size.height;
+    NSScrollView*scroll=[[NSScrollView alloc]initWithFrame:NSMakeRect(8,8,W-16,H-16)];scroll.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;scroll.hasVerticalScroller=YES;scroll.autohidesScrollers=NO;scroll.drawsBackground=NO;[root addSubview:scroll];self.mixerScroll=scroll;
     self.mixerSignature=nil;[self refreshMixerPanel];[self installMixerTaps];[w center];[w makeKeyAndOrderFront:nil];
+}
+- (void)refreshMixerMaster{
+    for(NSView*v in self.mixerCards[@(-1)].subviews){if([v.identifier isEqual:@"masterFader"]){NSSlider*m=(NSSlider*)v;m.doubleValue=self.master.doubleValue;m.enabled=!busy;}else if([v.identifier isEqual:@"masterValue"])((NSTextField*)v).stringValue=self.master.doubleValue<=.00001?@"−∞ dB":[NSString stringWithFormat:@"%.1f dB",20*log10(self.master.doubleValue)];}
 }
 - (void)refreshMixerPanel{
     if(!self.mixerWindow||!self.mixerScroll)return;
-    NSMutableString*signature=[NSMutableString string];for(size_t i:visibleTracks){ChannelStrip*s=self.strips[@(i)];[signature appendFormat:@"%lu:%@:%lu;",(unsigned long)i,trackName(working,i),(unsigned long)s.fx.count];}
+    CGFloat W=std::max<CGFloat>(710,self.mixerScroll.contentSize.width),rowW=W-10;
+    NSMutableString*signature=[NSMutableString stringWithFormat:@"%.0f;",W];for(size_t i:visibleTracks){ChannelStrip*s=self.strips[@(i)];[signature appendFormat:@"%lu:%@:%lu;",(unsigned long)i,trackName(working,i),(unsigned long)s.fx.count];}
     if(![signature isEqual:self.mixerSignature]){
+        CGFloat previousY=self.mixerScroll.contentView.bounds.origin.y;
         self.mixerSignature=[signature copy];self.mixerCards=[NSMutableDictionary dictionary];
-        CGFloat width=154,cardHeight=360;NSView*doc=[[NSView alloc]initWithFrame:NSMakeRect(0,0,std::max<CGFloat>(self.mixerScroll.contentSize.width,width*(visibleTracks.size()+1)),cardHeight)];
-        NSUInteger j=0;
-        for(size_t i:visibleTracks){ChannelStrip*s=self.strips[@(i)];if(!s)continue;
-            NSView*card=box(NSMakeRect(j*width+2,2,width-5,cardHeight-4),rgb(35,42,49));[doc addSubview:card];self.mixerCards[@(i)]=card;
-            NSView*band=box(NSMakeRect(7,cardHeight-14,width-20,4),trackColor(j));[card addSubview:band];[card addSubview:label([NSString stringWithFormat:@"%@ %@",[self trackIcon:i],trackName(working,i)],NSMakeRect(9,cardHeight-38,width-23,19),12,ink(),NSFontWeightSemibold)];
-            [card addSubview:label(self.clips[@(i)]?@"Audio":s.instrument.name?:@"MIDI",NSMakeRect(9,cardHeight-56,width-23,16),10,dim())];
-            NSButton*fx=btn(@"FX ＋",NSMakeRect(8,cardHeight-88,width-21,27),self,@selector(rowFX:));fx.identifier=@"fxButton";fx.tag=i;[card addSubview:fx];
-            NSSlider*pan=[NSSlider sliderWithValue:s.pan minValue:-1 maxValue:1 target:self action:@selector(rowMixSlider:)];pan.frame=NSMakeRect(10,cardHeight-116,width-24,20);pan.tag=i*10+2;pan.continuous=YES;[card addSubview:pan];
-            NSTextField*panLabel=label(@"C",NSMakeRect(10,cardHeight-136,width-24,17),11,dim());panLabel.identifier=@"panValue";panLabel.alignment=NSTextAlignmentCenter;[card addSubview:panLabel];
-            NSSlider*gain=[NSSlider sliderWithValue:s.gainDB minValue:-60 maxValue:6 target:self action:@selector(rowMixSlider:)];gain.frame=NSMakeRect(35,61,31,151);gain.tag=i*10+1;gain.continuous=YES;[card addSubview:gain];
-            CiapoMeter*meter=[[CiapoMeter alloc]initWithFrame:NSMakeRect(81,63,22,148)];meter.identifier=@"meter";[card addSubview:meter];
-            for(int k=0;k<4;k++){NSString*t=@[@"0",@"−12",@"−30",@"−60"][k];CGFloat y=207-k*46;[card addSubview:label(t,NSMakeRect(108,y-7,35,15),9,dim())];}
-            NSTextField*gainLabel=label(@"",NSMakeRect(9,41,width-23,18),12,ink(),NSFontWeightMedium);gainLabel.identifier=@"gainValue";gainLabel.alignment=NSTextAlignmentCenter;[card addSubview:gainLabel];
-            NSButton*m=[NSButton checkboxWithTitle:@"Mute" target:self action:@selector(rowMixToggle:)];m.tag=i*10+1;m.frame=NSMakeRect(9,11,65,23);[card addSubview:m];NSButton*so=[NSButton checkboxWithTitle:@"Solo" target:self action:@selector(rowMixToggle:)];so.tag=i*10+2;so.frame=NSMakeRect(78,11,65,23);[card addSubview:so];j++;
+        CGFloat rowH=60,header=30,masterH=58;CGFloat height=header+masterH+rowH*visibleTracks.size()+8;
+        CiapoMixerList*doc=[[CiapoMixerList alloc]initWithFrame:NSMakeRect(0,0,W,std::max(height,self.mixerScroll.contentSize.height))];
+        CGFloat nameW=std::clamp<CGFloat>(rowW*.25,158,250),xGain=nameW+14,xFX=rowW-112,available=xFX-xGain-28;
+        CGFloat gainW=available*.45,panW=available*.27,meterW=available-gainW-panW,xPan=xGain+gainW+12,xMeter=xPan+panW+12;
+        auto heading=[&](NSString*t,CGFloat x,CGFloat width){[doc addSubview:label(t,NSMakeRect(x+5,4,width-4,20),10,dim(),NSFontWeightSemibold)];};
+        heading(@"TRACCIA",12,nameW);heading(@"VOLUME",xGain,gainW);heading(@"PAN",xPan,panW);heading(@"L / R",xMeter,meterW);heading(@"FX / M / S",xFX,112);
+        NSView*masterCard=box(NSMakeRect(4,header,rowW,masterH-4),rgb(47,51,50));masterCard.layer.cornerRadius=5;[doc addSubview:masterCard];self.mixerCards[@(-1)]=masterCard;
+        [masterCard addSubview:label(@"MASTER",NSMakeRect(14,29,nameW-18,18),13,accent(),NSFontWeightSemibold)];
+        [masterCard addSubview:label(@"Uscita stereo",NSMakeRect(14,10,nameW-18,15),11,dim())];
+        NSSlider*master=trackSlider(self.master.doubleValue,0,1,self,@selector(mixerMaster:));master.frame=NSMakeRect(xGain,9,xFX-xGain-88,24);master.identifier=@"masterFader";master.toolTip=@"Volume master";[masterCard addSubview:master];
+        NSTextField*masterValue=label(@"",NSMakeRect(xFX-78,12,80,20),12,ink(),NSFontWeightMedium);masterValue.identifier=@"masterValue";[masterCard addSubview:masterValue];
+        NSUInteger j=0;for(size_t i:visibleTracks){ChannelStrip*s=self.strips[@(i)];if(!s)continue;
+            NSView*card=box(NSMakeRect(4,header+masterH+j*rowH,rowW,rowH-4),j%2?rgb(36,39,41):rgb(39,42,44));card.layer.cornerRadius=5;[doc addSubview:card];self.mixerCards[@(i)]=card;
+            NSView*band=box(NSMakeRect(4,7,3,42),[trackColor(j) colorWithAlphaComponent:.72]);band.layer.cornerRadius=1.5;[card addSubview:band];
+            NSTextField*name=label([NSString stringWithFormat:@"%@ %@",[self trackIcon:i],trackName(working,i)],NSMakeRect(14,30,nameW-16,20),13,ink(),NSFontWeightMedium);name.toolTip=trackName(working,i);[card addSubview:name];
+            [card addSubview:label(self.clips[@(i)]?@"Audio":s.instrument.name?:@"MIDI",NSMakeRect(14,10,nameW-16,17),11,dim())];
+            NSSlider*gain=trackSlider(s.gainDB,-60,6,self,@selector(rowMixSlider:));gain.frame=NSMakeRect(xGain,7,gainW,22);gain.tag=i*10+1;gain.toolTip=@"Volume traccia";[card addSubview:gain];
+            NSTextField*gainLabel=label(@"",NSMakeRect(xGain+3,31,gainW-6,17),11,ink(),NSFontWeightMedium);gainLabel.identifier=@"gainValue";[card addSubview:gainLabel];
+            NSSlider*pan=trackSlider(s.pan,-1,1,self,@selector(rowMixSlider:));pan.frame=NSMakeRect(xPan,7,panW,22);pan.tag=i*10+2;pan.toolTip=@"Panoramica";[card addSubview:pan];
+            NSTextField*panLabel=label(@"C",NSMakeRect(xPan+3,31,panW-6,17),11,dim());panLabel.identifier=@"panValue";[card addSubview:panLabel];
+            CiapoMeter*meter=[[CiapoMeter alloc]initWithFrame:NSMakeRect(xMeter,17,std::max<CGFloat>(25,meterW),22)];meter.identifier=@"meter";[card addSubview:meter];
+            NSButton*fx=btn(@"FX ＋",NSMakeRect(xFX,30,107,21),self,@selector(rowFX:));fx.identifier=@"fxButton";fx.tag=i;fx.bordered=NO;fx.contentTintColor=dim();fx.toolTip=@"Gestisci effetti";[card addSubview:fx];
+            NSButton*m=[NSButton buttonWithTitle:@"M" target:self action:@selector(rowMixToggle:)];[m setButtonType:NSButtonTypePushOnPushOff];m.tag=i*10+1;m.identifier=@"muteToggle";m.bordered=NO;m.toolTip=@"Mute";m.frame=NSMakeRect(xFX+15,6,36,21);[card addSubview:m];
+            NSButton*so=[NSButton buttonWithTitle:@"S" target:self action:@selector(rowMixToggle:)];[so setButtonType:NSButtonTypePushOnPushOff];so.tag=i*10+2;so.identifier=@"soloToggle";so.bordered=NO;so.toolTip=@"Solo";so.frame=NSMakeRect(xFX+57,6,36,21);[card addSubview:so];j++;
         }
-        NSView*masterCard=box(NSMakeRect(j*width+2,2,width-5,cardHeight-4),rgb(44,52,60));[doc addSubview:masterCard];self.mixerCards[@(-1)]=masterCard;
-        [masterCard addSubview:label(@"MASTER",NSMakeRect(10,cardHeight-41,width-22,26),14,accent(),NSFontWeightSemibold)];
-        NSSlider*master=[NSSlider sliderWithValue:self.master.doubleValue minValue:0 maxValue:1 target:self action:@selector(mixerMaster:)];master.frame=NSMakeRect(59,63,34,233);master.continuous=YES;master.identifier=@"masterFader";[masterCard addSubview:master];[masterCard addSubview:label(@"Uscita stereo",NSMakeRect(10,20,width-22,21),11,dim())];
-        self.mixerScroll.documentView=doc;
+        self.mixerScroll.documentView=doc;[self.mixerScroll.contentView scrollToPoint:NSMakePoint(0,std::clamp<CGFloat>(previousY,0,std::max<CGFloat>(0,NSHeight(doc.frame)-self.mixerScroll.contentSize.height)))];[self.mixerScroll reflectScrolledClipView:self.mixerScroll.contentView];
     }
-    for(size_t i:visibleTracks)[self refreshChannelControls:i skip:nil];
-    for(NSView*v in self.mixerCards[@(-1)].subviews)if([v.identifier isEqual:@"masterFader"])((NSSlider*)v).doubleValue=self.master.doubleValue;
+    for(size_t i:visibleTracks)[self refreshChannelControls:i skip:nil];[self refreshMixerMaster];
 }
-- (void)mixerMaster:(NSSlider*)sender{self.master.doubleValue=sender.doubleValue;[self masterChanged:nil];}
+- (void)mixerMaster:(NSSlider*)sender{if(busy){[self refreshMixerMaster];return;}self.master.doubleValue=sender.doubleValue;[self masterChanged:nil];}
 - (void)refreshChannelControls:(NSInteger)i skip:(NSView*)skip{
     ChannelStrip*s=self.strips[@(i)];if(!s||i<0||i>=(NSInteger)working.tracks.size())return;
     NSMutableArray<NSView*>*views=[NSMutableArray array];NSView*card=self.mixerCards[@(i)];if(card)[views addObject:card];
