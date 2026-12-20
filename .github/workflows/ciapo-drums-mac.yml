@@ -1,0 +1,64 @@
+name: Ciapo Drums 0.2 macOS
+on:
+  push:
+    branches: [ciapo-drums-v0.2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  macos-universal:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch and prepare licensed acoustic samples
+        run: |
+          python -m pip install numpy scipy soundfile
+          python CiapoDrums/Assets/prepare_bank.py
+      - name: Configure
+        run: cmake -S CiapoDrums -B drums-build -DCMAKE_BUILD_TYPE=Release '-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64' -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15
+      - name: Build
+        run: cmake --build drums-build --config Release -j 3
+      - name: Test engine
+        run: ctest --test-dir drums-build -C Release --output-on-failure
+      - name: Package verified macOS bundles
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=drums-build/CiapoDrums_artefacts/Release
+          mkdir -p 'Ciapo Drums 0.2' install-root/Library/Audio/Plug-Ins/{VST3,Components} deliver
+          cp -R "$out/VST3/Ciapo Drums.vst3" 'Ciapo Drums 0.2/'
+          cp -R "$out/AU/Ciapo Drums.component" 'Ciapo Drums 0.2/'
+          cp -R "$out/Standalone/Ciapo Drums.app" 'Ciapo Drums 0.2/'
+          cp CiapoDrums/README.md 'Ciapo Drums 0.2/LEGGIMI.md'
+          cp -R CiapoDrums/Assets/Licenses 'Ciapo Drums 0.2/Licenses'
+          for bundle in 'Ciapo Drums 0.2/'*.vst3 'Ciapo Drums 0.2/'*.component 'Ciapo Drums 0.2/'*.app; do
+            codesign --force --deep --sign - "$bundle"
+            codesign --verify --deep --strict "$bundle"
+            lipo -verify_arch x86_64 arm64 "$bundle/Contents/MacOS/Ciapo Drums"
+          done
+          cp -R 'Ciapo Drums 0.2/Ciapo Drums.vst3' install-root/Library/Audio/Plug-Ins/VST3/
+          cp -R 'Ciapo Drums 0.2/Ciapo Drums.component' install-root/Library/Audio/Plug-Ins/Components/
+          mkdir -p 'install-root/Library/Application Support/Ciapo Drums'
+          cp 'Ciapo Drums 0.2/LEGGIMI.md' 'install-root/Library/Application Support/Ciapo Drums/'
+          cp -R 'Ciapo Drums 0.2/Licenses' 'install-root/Library/Application Support/Ciapo Drums/'
+          pkgbuild --root install-root --identifier music.ciapo.drums.installer --version 0.2.0 --install-location / deliver/Ciapo_Drums_0.2_Mac.pkg
+          ditto -c -k --sequesterRsrc --keepParent 'Ciapo Drums 0.2' deliver/Ciapo_Drums_0.2_Mac.zip
+      - name: Validate AU if audio component registrar is available
+        continue-on-error: true
+        timeout-minutes: 4
+        shell: bash
+        run: |
+          mkdir -p "$HOME/Library/Audio/Plug-Ins/Components"
+          cp -R 'Ciapo Drums 0.2/Ciapo Drums.component' "$HOME/Library/Audio/Plug-Ins/Components/"
+          killall AudioComponentRegistrar || true
+          set -o pipefail
+          auval -v aumu CDrm Cipo 2>&1 | tee deliver/AU_Validation.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Ciapo_Drums_0.2_macOS
+          path: deliver/
+          retention-days: 30

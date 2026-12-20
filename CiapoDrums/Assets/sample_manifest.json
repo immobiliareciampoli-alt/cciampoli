@@ -1,0 +1,398 @@
+[
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/snare/mid_snare_center_vl7.flac",
+    "file": "bedroom/1_0_0.flac",
+    "sha": "2c7faad40486fb779838918b65eafd76fdfbfe1b",
+    "size": 190484
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/snare/mid_snare_center_vl8.flac",
+    "file": "bedroom/1_0_1.flac",
+    "sha": "945d3f0a0ecab28b23f95a9757de4721f3407d2e",
+    "size": 223143
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/snare/mid_snare_center_vl18.flac",
+    "file": "bedroom/1_1_0.flac",
+    "sha": "4df9c0a643dddf9ebbfb100c9657056147aa155d",
+    "size": 211866
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/snare/mid_snare_center_vl19.flac",
+    "file": "bedroom/1_1_1.flac",
+    "sha": "5bdd7cf0fea8cfd1ca2142ed0bbd1c6312d9c44f",
+    "size": 204973
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/snare/mid_snare_center_vl31.flac",
+    "file": "bedroom/1_2_0.flac",
+    "sha": "ca93c94e1653baff9ea9bc97901a30e4ed37feb3",
+    "size": 248155
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/snare/mid_snare_center_vl32.flac",
+    "file": "bedroom/1_2_1.flac",
+    "sha": "37d95821303920bd0a2ad1be78721986774e791f",
+    "size": 263283
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/snare/mid_snare_crossstick_vl3.flac",
+    "file": "bedroom/2_0_0.flac",
+    "sha": "c63d023fb05f7196e66181e348583227228cd60b",
+    "size": 284443
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/snare/mid_snare_crossstick_vl4.flac",
+    "file": "bedroom/2_0_1.flac",
+    "sha": "8cc66574444acf351109cfb70d65420809820df5",
+    "size": 331885
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/snare/mid_snare_crossstick_vl8.flac",
+    "file": "bedroom/2_1_0.flac",
+    "sha": "f7ab90390ad2fb35d7d42cab30eb4312e929c4dd",
+    "size": 321069
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/snare/mid_snare_crossstick_vl9.flac",
+    "file": "bedroom/2_1_1.flac",
+    "sha": "b2d9b04cfd79e5b4a35b53c204bbe69bb9177828",
+    "size": 302125
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/snare/mid_snare_crossstick_vl14.flac",
+    "file": "bedroom/2_2_0.flac",
+    "sha": "1389edfaa8672ff4c9e03fd8831cf550ac36ff74",
+    "size": 331987
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/snare/mid_snare_crossstick_vl15.flac",
+    "file": "bedroom/2_2_1.flac",
+    "sha": "7232d977fb7febe5282804b3bdb3cba9c603194c",
+    "size": 321124
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/hh/mid_hh_closed_vl1_rr1.flac",
+    "file": "bedroom/3_0_0.flac",
+    "sha": "da76e2affea00e9cfcfb174ea98b9d84b720132e",
+    "size": 91567
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/hh/mid_hh_closed_vl1_rr2.flac",
+    "file": "bedroom/3_0_1.flac",
+    "sha": "28cd962035f07100be85d4dee9e344e045434043",
+    "size": 69375
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/hh/mid_hh_closed_vl2_rr1.flac",
+    "file": "bedroom/3_1_0.flac",
+    "sha": "14f920b603916c6fa03764d7694c78e6f45d72a0",
+    "size": 83468
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/hh/mid_hh_closed_vl2_rr2.flac",
+    "file": "bedroom/3_1_1.flac",
+    "sha": "d1c06d4cf18ab8340b66c1281470bfe25f6b83ef",
+    "size": 78372
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/hh/mid_hh_closed_vl4_rr1.flac",
+    "file": "bedroom/3_2_0.flac",
+    "sha": "060de699f31d9f1560983b1c15a1ff7ded535b93",
+    "size": 122698
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/hh/mid_hh_closed_vl4_rr2.flac",
+    "file": "bedroom/3_2_1.flac",
+    "sha": "76b3615cf8047267286521d4eed9a8d7ed8ce8c7",
+    "size": 120365
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/hh/mid_hh_half_vl1_rr1.flac",
+    "file": "bedroom/4_0_0.flac",
+    "sha": "331d9e15c015f19b6d2a8730dff33fd84ccacad3",
+    "size": 257947
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/hh/mid_hh_half_vl1_rr2.flac",
+    "file": "bedroom/4_0_1.flac",
+    "sha": "8c3383a9a02d6ea6b22dfacb782be60ccc4ec143",
+    "size": 245970
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/hh/mid_hh_half_vl2_rr1.flac",
+    "file": "bedroom/4_1_0.flac",
+    "sha": "8352fc58604d085e80a01e48fa59a9978bb6c64a",
+    "size": 244539
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/hh/mid_hh_half_vl2_rr2.flac",
+    "file": "bedroom/4_1_1.flac",
+    "sha": "98fbb8e1361a2fc1aeb55ef5a5eee5721622e511",
+    "size": 258015
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/hh/mid_hh_half_vl4_rr1.flac",
+    "file": "bedroom/4_2_0.flac",
+    "sha": "6d1b1906b7d8c7815aba47bdedf276ee36de35ba",
+    "size": 314828
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/hh/mid_hh_half_vl4_rr2.flac",
+    "file": "bedroom/4_2_1.flac",
+    "sha": "efc0cee80e5e59978b195227be8f151c97223715",
+    "size": 325961
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/ltom/mid_ltom_center_vl3.flac",
+    "file": "bedroom/5_0_0.flac",
+    "sha": "d38eb8fdf33b3451795eb611603e165358087ed5",
+    "size": 337934
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/ltom/mid_ltom_center_vl4.flac",
+    "file": "bedroom/5_0_1.flac",
+    "sha": "6022c6c5de3e04da2d1deb2856d2690f3d6a9b63",
+    "size": 277591
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/ltom/mid_ltom_center_vl8.flac",
+    "file": "bedroom/5_1_0.flac",
+    "sha": "b70cd1476b7f03f43e043a3b428e236c8fe35672",
+    "size": 568236
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/ltom/mid_ltom_center_vl9.flac",
+    "file": "bedroom/5_1_1.flac",
+    "sha": "2953c491e0f60c9ff218b802b70ea243b8b02c8b",
+    "size": 406760
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/ltom/mid_ltom_center_vl14.flac",
+    "file": "bedroom/5_2_0.flac",
+    "sha": "3521b9b542b411d23b0c933c21850f908e9d6896",
+    "size": 577393
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/ltom/mid_ltom_center_vl15.flac",
+    "file": "bedroom/5_2_1.flac",
+    "sha": "08b2cf122d9d0002312d32f071fdd4ffbc594a16",
+    "size": 556866
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/htom/mid_htom_center_vl3.flac",
+    "file": "bedroom/6_0_0.flac",
+    "sha": "16dd8c0cd994f424a16cadd82bdf67276ad1de20",
+    "size": 258892
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/htom/mid_htom_center_vl4.flac",
+    "file": "bedroom/6_0_1.flac",
+    "sha": "e0ecd09368cfdda5e19edc1a0a331159f93c6f27",
+    "size": 217562
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/htom/mid_htom_center_vl8.flac",
+    "file": "bedroom/6_1_0.flac",
+    "sha": "6a1b9fc2fe597aba3297cfd5315982ec6507eaad",
+    "size": 238187
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/htom/mid_htom_center_vl9.flac",
+    "file": "bedroom/6_1_1.flac",
+    "sha": "e07c7d4f4e9a4d0e9b7416ad9c341a8bbd667392",
+    "size": 198032
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/htom/mid_htom_center_vl14.flac",
+    "file": "bedroom/6_2_0.flac",
+    "sha": "8f9fb4809723d288289382b22be752196cd23f7f",
+    "size": 257444
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/htom/mid_htom_center_vl15.flac",
+    "file": "bedroom/6_2_1.flac",
+    "sha": "ece0c18efcb3730b8beba4e6aac5ab807ffa1972",
+    "size": 267485
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/crash/mid_crash_crash_vl1_rr1.flac",
+    "file": "bedroom/7_0_0.flac",
+    "sha": "f4e8f9b1e52118317f005c2edfcc8dbd8df7b0d1",
+    "size": 1431477
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/crash/mid_crash_crash_vl1_rr2.flac",
+    "file": "bedroom/7_0_1.flac",
+    "sha": "7471db1d7404667cc6d7ab4b2b7af7544c1a24e2",
+    "size": 1486940
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/crash/mid_crash_crash_vl2_rr1.flac",
+    "file": "bedroom/7_1_0.flac",
+    "sha": "af87336019b7ad57dbcad775c2754b592d07968e",
+    "size": 1609725
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/crash/mid_crash_crash_vl2_rr2.flac",
+    "file": "bedroom/7_1_1.flac",
+    "sha": "6182958a4cec1803f655f99f420ffe60a08d77a3",
+    "size": 1479537
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/crash/mid_crash_crash_vl3_rr1.flac",
+    "file": "bedroom/7_2_0.flac",
+    "sha": "da7899acee1a1d9516a5732a820db08084e83501",
+    "size": 1832655
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/crash/mid_crash_crash_vl3_rr2.flac",
+    "file": "bedroom/7_2_1.flac",
+    "sha": "48d711d3d1b885ac34cac7220bc040185d2d1a13",
+    "size": 1785775
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/snare/mid_snare_muted_vl3.flac",
+    "file": "intimate/mid_1_0_0.flac",
+    "sha": "cb76c4581bd9a8818038141d167586ebb6a707c4",
+    "size": 132697
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/snare/mid_snare_muted_vl4.flac",
+    "file": "intimate/mid_1_0_1.flac",
+    "sha": "d8ada614fdc8db57162e76d737d9c49c65a6c1f6",
+    "size": 138203
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/snare/mid_snare_muted_vl8.flac",
+    "file": "intimate/mid_1_1_0.flac",
+    "sha": "bf79125e54922021ff262db9e4a854f61d11ef3d",
+    "size": 141265
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/snare/mid_snare_muted_vl9.flac",
+    "file": "intimate/mid_1_1_1.flac",
+    "sha": "10f8e5474b5f5f340a24db9c2270bbfd01a01bc5",
+    "size": 151334
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/snare/mid_snare_muted_vl14.flac",
+    "file": "intimate/mid_1_2_0.flac",
+    "sha": "58440b583a398c68115abc2d460051d186840566",
+    "size": 158653
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/snare/mid_snare_muted_vl15.flac",
+    "file": "intimate/mid_1_2_1.flac",
+    "sha": "45bd8f2ce2fb70da6fe135c2fec28ca562abcc9a",
+    "size": 167310
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/snaremic/snare/snaremic_snare_muted_vl3.flac",
+    "file": "intimate/snaremic_1_0_0.flac",
+    "sha": "d3af96615c8545084406ce862acbcd210f650d4d",
+    "size": 48873
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/snaremic/snare/snaremic_snare_muted_vl4.flac",
+    "file": "intimate/snaremic_1_0_1.flac",
+    "sha": "a0598c3565dc56f8805afffe65306b45f35b18d0",
+    "size": 51285
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/snaremic/snare/snaremic_snare_muted_vl8.flac",
+    "file": "intimate/snaremic_1_1_0.flac",
+    "sha": "27ba5e91f877e068b378f8b97560537d16370130",
+    "size": 53730
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/snaremic/snare/snaremic_snare_muted_vl9.flac",
+    "file": "intimate/snaremic_1_1_1.flac",
+    "sha": "d8204c81faf0b76d93d98af346da2e68b4cab793",
+    "size": 57590
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/snaremic/snare/snaremic_snare_muted_vl14.flac",
+    "file": "intimate/snaremic_1_2_0.flac",
+    "sha": "c2ee4dd762c9f289bc7b4f9b6278901c25d32764",
+    "size": 61905
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/snaremic/snare/snaremic_snare_muted_vl15.flac",
+    "file": "intimate/snaremic_1_2_1.flac",
+    "sha": "55ae9df1f61e23b838ea45c1454c32469374eabb",
+    "size": 65084
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/snaremic/snare/snaremic_snare_crossstick_vl3.flac",
+    "file": "intimate/snaremic_2_0_0.flac",
+    "sha": "244979fd525a5453e969ac44c8c066d4bdc85c6e",
+    "size": 103541
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/snaremic/snare/snaremic_snare_crossstick_vl4.flac",
+    "file": "intimate/snaremic_2_0_1.flac",
+    "sha": "2af54156e79d649cf79d49feefad3cff27ff201e",
+    "size": 122022
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/snaremic/snare/snaremic_snare_crossstick_vl8.flac",
+    "file": "intimate/snaremic_2_1_0.flac",
+    "sha": "6bd61ed7b2709279d6a98dbc17859c58bf15ccdf",
+    "size": 117773
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/snaremic/snare/snaremic_snare_crossstick_vl9.flac",
+    "file": "intimate/snaremic_2_1_1.flac",
+    "sha": "0082e0779d761d095823fdccc053234360bcf48b",
+    "size": 111813
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/snaremic/snare/snaremic_snare_crossstick_vl14.flac",
+    "file": "intimate/snaremic_2_2_0.flac",
+    "sha": "5bbc37053b631e7e751ed5801e2e155a65779102",
+    "size": 124416
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/snaremic/snare/snaremic_snare_crossstick_vl15.flac",
+    "file": "intimate/snaremic_2_2_1.flac",
+    "sha": "7e67ccc3846c6691f6a5c08d58894209367a8222",
+    "size": 121359
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/ltom/mid_ltom_muted_vl3.flac",
+    "file": "intimate/mid_5_0_0.flac",
+    "sha": "36d931fc0824d57deebb873e9a518a4223bd7472",
+    "size": 208658
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/ltom/mid_ltom_muted_vl4.flac",
+    "file": "intimate/mid_5_0_1.flac",
+    "sha": "992dd2d928aca03b8462ff077d88cc6801872b8d",
+    "size": 227487
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/ltom/mid_ltom_muted_vl8.flac",
+    "file": "intimate/mid_5_1_0.flac",
+    "sha": "69834c2ca6ed51c4f6dea41f5cee0d6810fb22e7",
+    "size": 249296
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/ltom/mid_ltom_muted_vl9.flac",
+    "file": "intimate/mid_5_1_1.flac",
+    "sha": "af0404a3d712eb99f11ec056d0b1dbc60152738e",
+    "size": 279169
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/ltom/mid_ltom_muted_vl14.flac",
+    "file": "intimate/mid_5_2_0.flac",
+    "sha": "6ac71f02a506f74007559ce49a3ad7588d5ccf66",
+    "size": 294178
+  },
+  {
+    "url": "https://raw.githubusercontent.com/sfzinstruments/virtuosity_drums/master/Samples/mid/ltom/mid_ltom_muted_vl15.flac",
+    "file": "intimate/mid_5_2_1.flac",
+    "sha": "99d0c84002ddb977978e537011a2dd17ac58bd39",
+    "size": 255721
+  }
+]
