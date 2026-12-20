@@ -38,7 +38,7 @@ jobs:
           for bundle in 'Ciapo Drums 0.2/'*.vst3 'Ciapo Drums 0.2/'*.component 'Ciapo Drums 0.2/'*.app; do
             codesign --force --deep --sign - "$bundle"
             codesign --verify --deep --strict "$bundle"
-            lipo -verify_arch x86_64 arm64 "$bundle/Contents/MacOS/Ciapo Drums"
+            lipo "$bundle/Contents/MacOS/Ciapo Drums" -verify_arch x86_64 arm64
           done
           cp -R 'Ciapo Drums 0.2/Ciapo Drums.vst3' install-root/Library/Audio/Plug-Ins/VST3/
           cp -R 'Ciapo Drums 0.2/Ciapo Drums.component' install-root/Library/Audio/Plug-Ins/Components/
