@@ -1,4 +1,4 @@
-# Ciapò Studio 0.9.9 — Tempo Sync Edition
+# Ciapò Studio 0.9.10 — Multitrack Export Edition
 
 Prototipo macOS per composizione MIDI, piano roll, Score, MusicXML e PDF, accordi e testo, mixer multitraccia e Audio Units. Progetti .ciapo con MIDI originale e modificato, mixer, stato AU quando disponibile e supporti audio incorporati.
 
@@ -38,3 +38,5 @@ e quantizzazione visiva del ritmo facoltativa.
 
 0.9.9: sincronizzazione tempo in entrambe le direzioni, time stretch audio con AVAudioUnitTimePitch e punti manuali per variazioni di BPM. Il render genera nuove copie audio interne (l’originale non cambia); annullabile. I punti si indicano in secondi assoluti e beat, con stima BPM come punto di partenza.
 Mixer 0.9.9: righe compatte, fader volume e pan orizzontali, master orizzontale, meter stereo orizzontali, palette grafite e salvia. La stessa mappa audio si può applicare agli stem simultanei.
+
+0.9.10: selezione libera di più corsie nell’arrangiamento (rettangolo, Cmd/Ctrl-clic, Shift e Cmd-A), export in tutti i formati per master, traccia attiva, selezione o stem separati. Gli stem condividono inizio e durata; la selezione esporta anche tracce momentaneamente mute senza cambiare il mixer. Per spostare audio in Arrangiamento: Option-trascina.

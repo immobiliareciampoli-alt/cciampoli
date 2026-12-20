@@ -18,14 +18,18 @@
 static NSSlider* trackSlider(double value,double low,double high,id target,SEL action){NSSlider*v=[[NSSlider alloc]initWithFrame:NSZeroRect];v.cell=[[CiapoTrackSliderCell alloc]init];v.minValue=low;v.maxValue=high;v.doubleValue=value;v.target=target;v.action=action;v.continuous=YES;return v;}
 @interface TrackTable:NSTableView
 @property(nonatomic,copy) NSMenu*(^trackMenu)(NSInteger);
+@property(nonatomic,copy) void(^trackToggle)(NSInteger);
 @end
 @implementation TrackTable
-- (NSMenu*)menuForEvent:(NSEvent*)e{NSInteger r=[self rowAtPoint:[self convertPoint:e.locationInWindow fromView:nil]];if(r>=0)[self selectRowIndexes:[NSIndexSet indexSetWithIndex:r] byExtendingSelection:NO];return self.trackMenu?self.trackMenu(r):[super menuForEvent:e];}
+- (void)mouseDown:(NSEvent*)e{if((e.modifierFlags&NSEventModifierFlagControl)&&self.trackToggle){NSInteger r=[self rowAtPoint:[self convertPoint:e.locationInWindow fromView:nil]];if(r>=0){self.trackToggle(r);return;}}[super mouseDown:e];}
+- (NSMenu*)menuForEvent:(NSEvent*)e{NSInteger r=[self rowAtPoint:[self convertPoint:e.locationInWindow fromView:nil]];if(r>=0&&(e.modifierFlags&NSEventModifierFlagControl)&&self.trackToggle){self.trackToggle(r);return nil;}if(r>=0&&![self.selectedRowIndexes containsIndex:r])[self selectRowIndexes:[NSIndexSet indexSetWithIndex:r] byExtendingSelection:NO];return self.trackMenu?self.trackMenu(r):[super menuForEvent:e];}
 @end
 
 @interface Canvas:NSView
 @property(nonatomic,assign) Midi*midi;
 @property(nonatomic,assign) const std::vector<size_t>*trackOrder;
+@property(nonatomic,assign) const std::set<size_t>*arrangementSelection;
+@property(nonatomic,copy) void(^selectTracks)(const std::set<size_t>&,NSInteger);
 @property(nonatomic,strong) NSDictionary<NSNumber*,NSString*>*trackIcons;
 @property(nonatomic,strong) NSDictionary<NSNumber*,AudioClip*>*clips;
 @property(nonatomic,strong) NSMutableDictionary<NSNumber*,NSNumber*>*heights;
@@ -47,6 +51,9 @@ static NSSlider* trackSlider(double value,double low,double high,id target,SEL a
 @property(nonatomic,copy) void(^openRegionEditor)(NSInteger,double,double);
 @property(nonatomic,copy) void(^moveAudioRegion)(NSInteger,NSInteger,double,double,double);
 - (BOOL)isPiano;
+- (BOOL)arrangementMouseDownAt:(NSPoint)p clicks:(NSInteger)clicks modifiers:(NSEventModifierFlags)mod;
+- (BOOL)arrangementMouseDraggedAt:(NSPoint)p;
+- (BOOL)arrangementMouseUp;
 - (double)span;
 - (CGFloat)scale;
 - (CGFloat)xBeat:(double)b;
@@ -79,7 +86,10 @@ static NSSlider* trackSlider(double value,double low,double high,id target,SEL a
 - (BOOL)hasRange;
 @end
 @implementation Canvas {
-    BOOL _dragging,_resizing,_moved,_movingAudio;
+    BOOL _dragging,_resizing,_moved,_movingAudio,_arrangeGesture,_arrangeMoved,_arrangeExtend,_arrangeToggle;
+    NSPoint _arrangeDown,_arrangeEnd;
+    NSInteger _arrangePrimary;
+    std::set<size_t> _arrangeBase,_arrangeIDs;
     NSInteger _moveSource,_moveTarget;double _moveStart,_moveEnd,_moveDestination;
     NSInteger _resizeTrack;
     CGFloat _initialY,_initialHeight,_pointerX;
@@ -105,7 +115,7 @@ static NSSlider* trackSlider(double value,double low,double high,id target,SEL a
 - (instancetype)initWithFrame:(NSRect)f{if((self=[super initWithFrame:f])){_heights=[NSMutableDictionary dictionary];_zoom=1;_track=-1;_selectionTrack=-1;_pianoGrid=.25;_noteTrack=-1;_noteIndex=-1;_auditionPitch=-1;_auditionTrack=-1;[self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];}return self;}
 - (BOOL)isFlipped{return YES;}
 - (BOOL)acceptsFirstResponder{return YES;}
-- (void)resetView{[self cancelPianoInteraction];[self clearPianoSelection];_pitchReady=NO;[self.heights removeAllObjects];self.zoom=1;self.originBeat=0;self.selectionTrack=-1;self.selectionStart=self.selectionEnd=0;[self resizeRows];}
+- (void)resetView{_arrangeGesture=NO;_arrangeBase.clear();_arrangeIDs.clear();[self cancelPianoInteraction];[self clearPianoSelection];_pitchReady=NO;[self.heights removeAllObjects];self.zoom=1;self.originBeat=0;self.selectionTrack=-1;self.selectionStart=self.selectionEnd=0;[self resizeRows];}
 @synthesize track=_track;
 - (void)setTrack:(NSInteger)track{if(_track!=track){[self cancelPianoInteraction];[self clearPianoSelection];_pitchReady=NO;}_track=track;}
 - (BOOL)isPiano{return self.midi&&self.track>=0&&self.track<(NSInteger)self.midi->tracks.size()&&!self.overview&&!self.clips[@(self.track)];}
@@ -351,14 +361,15 @@ static NSSlider* trackSlider(double value,double low,double high,id target,SEL a
     if(!self.midi||self.track<0||self.track>=(NSInteger)self.midi->tracks.size()){[@"Apri o aggiungi una traccia MIDI o audio" drawAtPoint:NSMakePoint(28,66) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:15],NSForegroundColorAttributeName:dim()}];return;}
     [self clampOrigin];Midi&m=*self.midi;TempoClock clock(m);NSDictionary*sm=@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:10 weight:NSFontWeightMedium],NSForegroundColorAttributeName:dim()};
     if(self.overview){
-        auto rows=[self rows];CGFloat y=top;for(size_t j=0;j<rows.size();j++){size_t i=rows[j];CGFloat rh=[self rowHeight:i count:rows.size()];NSColor*c=trackColor(j);[(i==(size_t)self.track?rgb(60,64,68):rgb(34,38,43))setFill];NSRectFill(NSMakeRect(0,y,w,rh-1));[(i==(size_t)self.track?rgb(60,64,68):rgb(39,43,48))setFill];NSRectFill(NSMakeRect(0,y,l-1,rh-1));[c setFill];NSRectFill(NSMakeRect(4,y+7,3,rh-14));
+        auto rows=[self rows];CGFloat y=top;for(size_t j=0;j<rows.size();j++){size_t i=rows[j];CGFloat rh=[self rowHeight:i count:rows.size()];NSColor*c=trackColor(j);BOOL chosen=self.arrangementSelection?self.arrangementSelection->count(i)>0:i==(size_t)self.track;[(chosen?rgb(58,62,64):rgb(34,38,43))setFill];NSRectFill(NSMakeRect(0,y,w,rh-1));[(chosen?rgb(58,62,64):rgb(39,43,48))setFill];NSRectFill(NSMakeRect(0,y,l-1,rh-1));[c setFill];NSRectFill(NSMakeRect(4,y+7,3,rh-14));
             [[NSString stringWithFormat:@"%@ %@",self.trackIcons[@(i)]?: (self.clips[@(i)]?@"〰":@"♪"),trackName(m,i)] drawInRect:NSMakeRect(12,y+9,l-18,18)withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:11 weight:NSFontWeightSemibold],NSForegroundColorAttributeName:ink()}];NSString*type=self.clips[@(i)]?(self.clips[@(i)].file.processingFormat.channelCount==1?@"AUDIO · MONO":@"AUDIO · STEREO"):@"MIDI";[type drawAtPoint:NSMakePoint(12,y+29) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:9 weight:NSFontWeightMedium],NSForegroundColorAttributeName:dim()}];
             AudioClip*clip=self.clips[@(i)];if(clip)[self paintWave:clip clock:clock y:y h:rh];else{
                 auto notes=m.tracks[i].notes();auto cuts=ciapo::region::boundaries(m.tracks[i]);int low=127,high=0;for(auto&n:notes){low=std::min(low,n.pitch);high=std::max(high,n.pitch);}if(high-low<12){low=std::max(0,low-6);high=std::min(127,high+6);}double range=std::max(12,high-low);
                 [NSGraphicsContext saveGraphicsState];NSRectClip(NSMakeRect(l,y,w-l,rh));for(size_t k=1;k<cuts.size();k++){CGFloat a=[self xBeat:(double)cuts[k-1]/m.ppq],b=[self xBeat:(double)cuts[k]/m.ppq];if(b<=a)continue;NSRect q=NSMakeRect(a+1,y+3,std::max<CGFloat>(1,b-a-2),rh-6);[[c colorWithAlphaComponent:.16]setFill];NSRectFillUsingOperation(q,NSCompositingOperationSourceOver);[[c colorWithAlphaComponent:.55]setStroke];[[NSBezierPath bezierPathWithRoundedRect:q xRadius:4 yRadius:4]stroke];if(b-a>85&&rh>60&&a>=l)[trackName(m,i) drawInRect:NSMakeRect(a+7,y+7,b-a-14,15)withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:10 weight:NSFontWeightMedium],NSForegroundColorAttributeName:c}];}
                 for(auto&n:notes){CGFloat x=[self xBeat:(double)n.start/m.ppq],xx=[self xBeat:(double)n.end/m.ppq],ny=y+20+(high-n.pitch)/range*std::max<CGFloat>(5,rh-28);if(xx<l||x>w)continue;[[c colorWithAlphaComponent:.56+.4*n.velocity/127.]setFill];NSRectFillUsingOperation(NSMakeRect(x,ny,std::max<CGFloat>(1.4,xx-x),std::clamp<CGFloat>(rh/48,1.5,4)),NSCompositingOperationSourceOver);}
                 [NSGraphicsContext restoreGraphicsState];
-            }[self drawSelectionFor:i y:y h:rh-1];[rgb(68,75,84)setFill];NSRectFill(NSMakeRect(l/2-9,y+rh-4,18,2));y+=rh;}
+            }[self drawSelectionFor:i y:y h:rh-1];if(chosen){[[rgb(151,168,158)colorWithAlphaComponent:.50]setStroke];[[NSBezierPath bezierPathWithRect:NSInsetRect(NSMakeRect(1,y,w-2,rh-1),.5,.5)]stroke];}[rgb(68,75,84)setFill];NSRectFill(NSMakeRect(l/2-9,y+rh-4,18,2));y+=rh;}
+        if(_arrangeGesture&&_arrangeMoved&&_arrangeIDs.size()>1){NSRect r=NSMakeRect(std::min(_arrangeDown.x,_arrangeEnd.x),std::min(_arrangeDown.y,_arrangeEnd.y),std::max<CGFloat>(2,fabs(_arrangeDown.x-_arrangeEnd.x)),std::max<CGFloat>(2,fabs(_arrangeDown.y-_arrangeEnd.y)));[[rgb(164,184,172)colorWithAlphaComponent:.14]setFill];NSRectFillUsingOperation(r,NSCompositingOperationSourceOver);[rgb(164,184,172)setStroke];[[NSBezierPath bezierPathWithRect:r]stroke];}
     }else if(self.clips[@(self.track)]){[self paintWave:self.clips[@(self.track)] clock:clock y:top h:h-top-8];[self drawSelectionFor:self.track y:top h:h-top-8];}
     else{
         auto notes=m.tracks[self.track].notes();[self initialPitchRange];CGFloat sy=[self pianoSY],vtop=[self velocityTop];
@@ -402,9 +413,33 @@ static NSSlider* trackSlider(double value,double low,double high,id target,SEL a
     NSPoint p=[self convertPoint:sender.draggingLocation fromView:nil];double b=self.midi?[self beatAt:p.x snap:YES]:0;
     self.dropFiles(urls,b,[self rowAt:p.y edge:NULL]);return YES;
 }
+- (BOOL)arrangementMouseDownAt:(NSPoint)p clicks:(NSInteger)clicks modifiers:(NSEventModifierFlags)mod{
+    if(!self.overview||!self.selectTracks||self.scissors||p.y<32||clicks>1||(mod&NSEventModifierFlagOption))return NO;
+    BOOL edge=NO;NSInteger hit=[self rowAt:p.y edge:&edge];if(hit<0||edge)return NO;
+    _arrangeGesture=YES;_arrangeMoved=NO;_arrangeDown=_arrangeEnd=p;_arrangePrimary=hit;_arrangeToggle=(mod&(NSEventModifierFlagCommand|NSEventModifierFlagControl))!=0;_arrangeExtend=_arrangeToggle||(mod&NSEventModifierFlagShift);
+    _arrangeBase=self.arrangementSelection?*self.arrangementSelection:std::set<size_t>{};_arrangeIDs=_arrangeExtend?_arrangeBase:std::set<size_t>{};
+    if(_arrangeToggle&&_arrangeIDs.count(hit))_arrangeIDs.erase(hit);else _arrangeIDs.insert(hit);
+    if((mod&NSEventModifierFlagShift)&&self.track>=0){auto rows=[self rows];auto a=std::find(rows.begin(),rows.end(),(size_t)self.track),z=std::find(rows.begin(),rows.end(),(size_t)hit);if(a!=rows.end()&&z!=rows.end()){if(a>z)std::swap(a,z);for(;a<=z;++a)_arrangeIDs.insert(*a);}}
+    [self clearRange];self.selectTracks(_arrangeIDs,hit);return YES;
+}
+- (BOOL)arrangementMouseDraggedAt:(NSPoint)p{
+    if(!_arrangeGesture)return NO;_arrangeEnd=p;if(!_arrangeMoved&&hypot(p.x-_arrangeDown.x,p.y-_arrangeDown.y)<3)return YES;_arrangeMoved=YES;
+    auto rows=[self rows];_arrangeIDs=_arrangeExtend?_arrangeBase:std::set<size_t>{};CGFloat top=32,lo=std::min(p.y,_arrangeDown.y),hi=std::max(p.y,_arrangeDown.y);
+    for(auto i:rows){CGFloat h=[self rowHeight:i count:rows.size()];if(top+h>lo&&top<=hi)_arrangeIDs.insert(i);top+=h;}
+    self.selectTracks(_arrangeIDs,_arrangePrimary);
+    if(_arrangeIDs.size()==1&&_arrangeDown.x>=[self left]&&p.x>=[self left]){
+        self.selectionTrack=*_arrangeIDs.begin();self.selectionStart=[self beatAt:_arrangeDown.x snap:YES];self.selectionEnd=[self beatAt:p.x snap:YES];if(self.rangeChanged)self.rangeChanged();
+    }else [self clearRange];[self setNeedsDisplay:YES];return YES;
+}
+- (BOOL)arrangementMouseUp{
+    if(!_arrangeGesture)return NO;_arrangeGesture=NO;
+    if(!_arrangeMoved&&!_arrangeExtend&&_arrangeDown.x>=[self left]&&self.seek)self.seek([self beatAt:_arrangeDown.x snap:YES]);
+    if(_arrangeIDs.size()>1)[self clearRange];[self setNeedsDisplay:YES];return YES;
+}
 - (void)mouseDown:(NSEvent*)e{
     if(!self.midi)return;[self.window makeFirstResponder:self];NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];
     if([self isPiano]&&p.y<32){if(p.x>=[self left]&&self.seek)self.seek([self beatAt:p.x snap:!(e.modifierFlags&NSEventModifierFlagOption)]);return;}
+    if([self arrangementMouseDownAt:p clicks:e.clickCount modifiers:e.modifierFlags])return;
     if([self pianoMouseDownAt:p clicks:e.clickCount modifiers:e.modifierFlags])return;
     if([self isPiano]&&p.y>=32&&p.x>=[self left])[self clearPianoSelection];
     BOOL edge=NO;NSInteger idx=[self rowAt:p.y edge:&edge];if(idx>=0&&self.selectTrack&&!([self isPiano]&&idx==self.track))self.selectTrack(idx);
@@ -414,7 +449,7 @@ static NSSlider* trackSlider(double value,double low,double high,id target,SEL a
     if(e.clickCount>=2){double a=0,z=[self totalBeats];AudioClip*c=self.clips[@(idx)];if(c){TempoClock clock(*self.midi);double sec=clock.seconds(b);BOOL found=NO;for(auto&r:c->regions)if(sec>=r.at&&sec<r.end(c.file.processingFormat.sampleRate)){a=clock.beat(std::max(0.,r.at));z=clock.beat(r.end(c.file.processingFormat.sampleRate));found=YES;break;}if(!found){[self clearRange];return;}}
         else{auto bounds=ciapo::region::boundaries(self.midi->tracks[idx]);Tick tick=llround(b*self.midi->ppq);auto next=std::upper_bound(bounds.begin(),bounds.end(),tick);if(next==bounds.end()||next==bounds.begin()){[self clearRange];return;}a=(double)*std::prev(next)/self.midi->ppq;z=(double)*next/self.midi->ppq;}
         self.selectionTrack=idx;self.selectionStart=a;self.selectionEnd=z;if(self.rangeChanged)self.rangeChanged();[self setNeedsDisplay:YES];if(self.overview&&self.openRegionEditor)self.openRegionEditor(idx,a,z);return;}
-    if(self.moveAudioRegion&&self.clips[@(idx)]&&!(e.modifierFlags&NSEventModifierFlagShift)){
+    if(self.moveAudioRegion&&self.clips[@(idx)]&&(!self.overview||(e.modifierFlags&NSEventModifierFlagOption))&&!(e.modifierFlags&NSEventModifierFlagShift)){
         AudioClip*c=self.clips[@(idx)];TempoClock clock(*self.midi);double sec=clock.seconds([self beatAt:p.x snap:NO]);
         for(auto&r:c->regions)if(sec>=r.at&&sec<r.end(c.file.processingFormat.sampleRate)){
             _movingAudio=YES;_moved=NO;_moveSource=idx;_moveTarget=idx;_moveStart=clock.beat(std::max(0.,r.at));_moveEnd=clock.beat(r.end(c.file.processingFormat.sampleRate));_moveDestination=_moveStart;_anchorBeat=b;_pointerX=p.x;
@@ -423,14 +458,14 @@ static NSSlider* trackSlider(double value,double low,double high,id target,SEL a
     }
     _dragging=YES;_moved=NO;_pointerX=p.x;_anchorBeat=b;self.selectionTrack=idx;self.selectionStart=b;self.selectionEnd=b;if(self.rangeChanged)self.rangeChanged();
 }
-- (void)mouseDragged:(NSEvent*)e{NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];if([self pianoMouseDraggedAt:p modifiers:e.modifierFlags])return;if(_movingAudio){
+- (void)mouseDragged:(NSEvent*)e{NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];if([self arrangementMouseDraggedAt:p])return;if([self pianoMouseDraggedAt:p modifiers:e.modifierFlags])return;if(_movingAudio){
     if(fabs(p.x-_pointerX)>3)_moved=YES;
     _moveTarget=[self rowAt:p.y edge:NULL];double beat=[self beatAt:p.x snap:!(e.modifierFlags&NSEventModifierFlagOption)];
     _moveDestination=std::max(0.,_moveStart+beat-_anchorBeat);
     self.selectionTrack=_moveTarget>=0?_moveTarget:_moveSource;self.selectionStart=_moveDestination;self.selectionEnd=_moveDestination+_moveEnd-_moveStart;
     if(self.rangeChanged)self.rangeChanged();[self setNeedsDisplay:YES];return;
     }if(_resizing){self.heights[@(_resizeTrack)]=@(std::clamp<CGFloat>(_initialHeight+p.y-_initialY,44,340));[self resizeRows];if(self.rowHeightChanged)self.rowHeightChanged(_resizeTrack);[self.window invalidateCursorRectsForView:self];return;}if(!_dragging)return;if(fabs(p.x-_pointerX)>3)_moved=YES;self.selectionEnd=[self beatAt:p.x snap:!(e.modifierFlags&NSEventModifierFlagOption)];if(self.rangeChanged)self.rangeChanged();[self setNeedsDisplay:YES];}
-- (void)mouseUp:(NSEvent*)e{(void)e;if([self pianoMouseUp])return;if(_movingAudio){_movingAudio=NO;if(_moved&&self.moveAudioRegion)self.moveAudioRegion(_moveSource,_moveTarget,_moveStart,_moveEnd,_moveDestination);else{[self clearRange];if(self.seek)self.seek(_anchorBeat);}return;}if(_resizing){_resizing=NO;return;}if(!_dragging)return;_dragging=NO;if(!_moved||![self hasRange]){[self clearRange];if(self.seek)self.seek(_anchorBeat);}else if(self.rangeChanged)self.rangeChanged();}
-- (NSMenu*)menuForEvent:(NSEvent*)e{NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];if([self isPiano]&&self.pianoMenu){NSInteger hit=[self pianoHit:p];if(hit>=0){auto selected=[self selectedPianoIndices];if(std::find(selected.begin(),selected.end(),(size_t)hit)==selected.end())[self selectPianoNote:self.midi->tracks[self.track].notes()[hit]];}return self.pianoMenu();}NSInteger idx=[self rowAt:p.y edge:NULL];if(idx>=0&&self.selectTrack)self.selectTrack(idx);if(idx>=0&&self.selectionTrack!=idx)[self clearRange];return self.regionMenu?self.regionMenu(idx):nil;}
+- (void)mouseUp:(NSEvent*)e{(void)e;if([self arrangementMouseUp])return;if([self pianoMouseUp])return;if(_movingAudio){_movingAudio=NO;if(_moved&&self.moveAudioRegion)self.moveAudioRegion(_moveSource,_moveTarget,_moveStart,_moveEnd,_moveDestination);else{[self clearRange];if(self.seek)self.seek(_anchorBeat);}return;}if(_resizing){_resizing=NO;return;}if(!_dragging)return;_dragging=NO;if(!_moved||![self hasRange]){[self clearRange];if(self.seek)self.seek(_anchorBeat);}else if(self.rangeChanged)self.rangeChanged();}
+- (NSMenu*)menuForEvent:(NSEvent*)e{NSPoint p=[self convertPoint:e.locationInWindow fromView:nil];if(self.overview&&(e.modifierFlags&NSEventModifierFlagControl)&&[self arrangementMouseDownAt:p clicks:1 modifiers:e.modifierFlags]){[self arrangementMouseUp];return nil;}if([self isPiano]&&self.pianoMenu){NSInteger hit=[self pianoHit:p];if(hit>=0){auto selected=[self selectedPianoIndices];if(std::find(selected.begin(),selected.end(),(size_t)hit)==selected.end())[self selectPianoNote:self.midi->tracks[self.track].notes()[hit]];}return self.pianoMenu();}NSInteger idx=[self rowAt:p.y edge:NULL];if(idx>=0&&self.selectTrack)self.selectTrack(idx);if(idx>=0&&self.selectionTrack!=idx)[self clearRange];return self.regionMenu?self.regionMenu(idx):nil;}
 @end
 

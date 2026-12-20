@@ -1,3 +1,4 @@
+#include "../src/ExportTracks.hpp"
 #include "../src/Midi.hpp"
 #include <cassert>
 #include <fstream>
@@ -24,6 +25,11 @@ int main(){
     Midi imported=r;imported.ppq=960;auto merged=r;auto count=appendMidi(merged,imported,"Imported");
     assert(count==2&&merged.tracks.size()==5&&merged.ppq==r.ppq&&merged.tempos()==r.tempos());
     assert(merged.tracks[4].notes()[0].start==240);
+    auto ordered=exporting::orderedSelection({2,1,7},{1,2});assert((ordered==std::vector<size_t>{2,1}));
+    auto chosen=exporting::midiTracks(r,{2,1},{});assert(chosen.tracks.size()==3&&chosen.tracks[1].notes().size()==1&&chosen.tempos()==r.tempos());
+    auto noAudio=exporting::midiTracks(r,{2,1},{2});assert(noAudio.tracks.size()==2&&noAudio.tracks[1].notes().size()==4);
+    assert(exporting::renderTrack(2,true,false,true,{2},false));assert(!exporting::renderTrack(1,false,true,true,{2},false));assert(!exporting::renderTrack(2,true,false,true,{},true));
     std::cout<<"MIDI roundtrip, running status, tempo, note pairing, deterministic humanize, keyswitch, channel routing and mute checks passed.\n";
     if (std::getenv("CIAPO_WRITE_DEMO")) {std::ofstream o("Demo.mid",std::ios::binary);o.write((char*)raw.data(),raw.size());}
 }
+

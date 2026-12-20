@@ -1,4 +1,4 @@
-CIAPÒ STUDIO / 0.9.9
+CIAPÒ STUDIO / 0.9.10
 Ambiente di composizione MIDI nativo per macOS · Prototipo sperimentale
 
 INSTALLAZIONE
@@ -279,3 +279,16 @@ NOVITÀ 0.9.9 — TEMPO E SINCRONIZZAZIONE
   annulla. Per ottenere buoni risultati, usa punti musicali distanziati.
 • Mixer a righe: master, volumi, pan e meter stereo orizzontali.
   La stessa mappa audio può essere applicata a tutte le tracce stem.
+
+NOVITÀ 0.9.10 — SELEZIONE ED ESPORTAZIONE MULTITRACCIA
+• Arrangiamento: Cmd/Ctrl-clic alterna tracce singole anche non consecutive;
+  Shift-clic aggiunge un intervallo; trascina un rettangolo su più corsie;
+  Cmd-A seleziona tutte. Selezione sincronizzata con la lista Tracce.
+• Option-trascina sposta le regioni audio, invece di selezionare corsie.
+• Esporta brano: formato WAV/AIFF/M4A/MIDI e ambito indipendente: master,
+  traccia attiva, mix selezionato, stem selezionati o tutti gli stem.
+  Gli stem audio sono stereo, con la stessa durata, da zero, effetti,
+  volume e pan; i file MIDI mantengono mappa tempo e dati MIDI.
+• Il master completo rispetta mute/solo; un export esplicito seleziona
+  le corsie richieste indipendentemente da mute/solo, che restano invariati.
+  Gli stem vengono salvati in una nuova sottocartella solo a lavoro completo.
