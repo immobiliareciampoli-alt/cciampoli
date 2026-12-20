@@ -16,9 +16,9 @@ using namespace ciapo;
 static NSColor *rgb(int r,int g,int b){return [NSColor colorWithSRGBRed:r/255.0 green:g/255.0 blue:b/255.0 alpha:1];}
 static NSColor *ink(){return rgb(237,236,231);}
 static NSColor *dim(){return rgb(151,159,165);}
-static NSColor *accent(){return rgb(113,211,183);}
+static NSColor *accent(){return rgb(148,179,164);}
 static NSColor *panel(){return rgb(35,40,47);}
-static NSColor *trackColor(NSUInteger i){NSArray *colors=@[accent(),rgb(131,171,226),rgb(205,163,220),rgb(233,181,119),rgb(199,211,132),rgb(220,146,153)];return colors[i%colors.count];}
+static NSColor *trackColor(NSUInteger i){NSArray *colors=@[accent(),rgb(139,160,180),rgb(177,151,179),rgb(196,162,122),rgb(167,178,132),rgb(182,140,145)];return colors[i%colors.count];}
 static NSTextField *label(NSString *s,NSRect f,CGFloat size,NSColor *color,NSFontWeight weight=NSFontWeightRegular){NSTextField *v=[NSTextField labelWithString:s];v.frame=f;v.font=[NSFont systemFontOfSize:size weight:weight];v.textColor=color;v.lineBreakMode=NSLineBreakByTruncatingTail;return v;}
 static NSButton *btn(NSString *s,NSRect f,id target,SEL action){NSButton *v=[NSButton buttonWithTitle:s target:target action:action];v.frame=f;v.bezelStyle=NSBezelStyleRounded;return v;}
 static NSView *box(NSRect f,NSColor *c){NSView *v=[[NSView alloc]initWithFrame:f];v.wantsLayer=YES;v.layer.backgroundColor=c.CGColor;v.layer.cornerRadius=9;return v;}
@@ -172,6 +172,8 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
 @property(nonatomic,strong) NSMutableArray<NSString*> *instrumentNames,*effectNames;
 @property(nonatomic,strong) NSPopUpButton *instrumentMenu,*effectMenu,*channelMenu,*exportMenu;
 @property(nonatomic,strong) NSTableView *table;
+@property(nonatomic,strong) NSScrollView *trackScroll;
+@property(nonatomic) BOOL syncingTrackScroll;
 @property(nonatomic,strong) NSButton *playButton,*instrumentButton,*effectButton,*mute,*solo,*eqOn,*compOn,*insertOn,*protect,*applyAll,*applyTrack,*resetButton;
 @property(nonatomic,strong) NSSlider *master,*trackGain,*pan,*low,*mid,*high,*threshold,*headroom,*makeup,*attack,*releaseSlider,*timing,*velocity,*duration;
 @property(nonatomic,strong) NSMutableDictionary<NSNumber*,NSTextField*> *values;
@@ -202,6 +204,13 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
 @property(nonatomic,strong) NSURLSession *transcriptionSession;
 @property(nonatomic,strong) SFSpeechRecognizer *speechRecognizer;
 @property(nonatomic,strong) SFSpeechRecognitionTask *speechTask;
+@property(nonatomic,strong) AVAudioFile *voiceSource;
+@property(nonatomic,strong) NSURL *voiceChunkURL;
+@property(nonatomic,strong) NSMutableArray<NSDictionary*> *voiceParts;
+@property(nonatomic,strong) NSMutableArray<NSString*> *voicePlain;
+@property(nonatomic) int64_t voiceNextFrame;
+@property(nonatomic) NSUInteger voiceRun,voiceChunk,voiceChunkCount,voiceSkipped;
+@property(nonatomic) BOOL voiceOnDevice;
 @property(nonatomic,strong) NSTimer *timer;
 @property(nonatomic,strong) NSURL *sourceURL,*projectURL;
 @property(nonatomic,strong) NSSegmentedControl *modeControl;
@@ -221,7 +230,7 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
 @implementation Studio
 - (void)applicationDidFinishLaunching:(NSNotification*)n{
     (void)n;lastSelectedTrack=-1;self.pianoGridStep=.25;scoreTrack=-1;scoreSnap=2;chartDensity=2;scoreReadable=YES;notationDirty=YES;chartDirty=YES;self.clips=[NSMutableDictionary dictionary];self.undoChords=[NSMutableArray array];self.undoMedia=[NSMutableArray array];self.undoLyrics=[NSMutableArray array];self.trackIcons=[NSMutableDictionary dictionary];self.chordEdits=[NSMutableDictionary dictionary];self.lyrics=[NSMutableDictionary dictionary];self.engine=[AVAudioEngine new];self.strips=[NSMutableDictionary dictionary];self.pluginWindows=[NSMutableDictionary dictionary];self.factories=[NSMutableDictionary dictionary];self.values=[NSMutableDictionary dictionary];self.instruments=[NSMutableArray array];self.effects=[NSMutableArray array];self.instrumentNames=[NSMutableArray array];self.effectNames=[NSMutableArray array];
-    self.window=[[NSWindow alloc]initWithContentRect:NSMakeRect(100,100,1370,810) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];self.window.releasedWhenClosed=NO;self.window.title=@"Ciapò Studio 0.9.5";self.window.minSize=NSMakeSize(1250,680);self.window.delegate=self;self.window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    self.window=[[NSWindow alloc]initWithContentRect:NSMakeRect(100,100,1370,810) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];self.window.releasedWhenClosed=NO;self.window.title=@"Ciapò Studio 0.9.6";self.window.minSize=NSMakeSize(1250,680);self.window.delegate=self;self.window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     NSView *root=self.window.contentView;root.wantsLayer=YES;root.layer.backgroundColor=rgb(19,23,29).CGColor;CGFloat W=root.bounds.size.width,H=root.bounds.size.height;
     NSView *bar=box(NSMakeRect(15,H-119,W-30,104),panel());bar.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;[root addSubview:bar];
     [bar addSubview:label(@"Ciapò Studio",NSMakeRect(14,66,235,27),23,ink(),NSFontWeightSemibold)];self.fileName=label(@"Nessun brano",NSMakeRect(16,44,240,20),12,dim());[bar addSubview:self.fileName];
@@ -247,8 +256,8 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
     CGFloat leftW=242,rightW=318,bodyH=H-177;
     NSView *left=box(NSMakeRect(15,48,leftW,bodyH),panel());left.autoresizingMask=NSViewHeightSizable;[root addSubview:left];
     NSTextField *lt=label(@"Tracce",NSMakeRect(15,bodyH-39,205,27),17,ink(),NSFontWeightSemibold);lt.autoresizingMask=NSViewMinYMargin;[left addSubview:lt];
-    NSScrollView *list=[[NSScrollView alloc]initWithFrame:NSMakeRect(8,10,leftW-16,bodyH-59)];list.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;list.hasVerticalScroller=YES;list.drawsBackground=NO;
-    self.table=[[TrackTable alloc]initWithFrame:list.bounds];self.table.rowHeight=108;self.table.intercellSpacing=NSMakeSize(0,5);self.table.backgroundColor=panel();self.table.headerView=nil;self.table.delegate=self;self.table.dataSource=self;self.table.target=self;self.table.doubleAction=@selector(openTrackEditor:);[self.table registerForDraggedTypes:@[@"it.ciapo.track-index"]];[self.table setDraggingSourceOperationMask:NSDragOperationMove forLocal:YES];self.table.usesAlternatingRowBackgroundColors=NO;NSTableColumn *col=[[NSTableColumn alloc]initWithIdentifier:@"track"];col.width=leftW-21;col.minWidth=215;col.resizingMask=NSTableColumnAutoresizingMask;[self.table addTableColumn:col];self.table.columnAutoresizingStyle=NSTableViewLastColumnOnlyAutoresizingStyle;list.documentView=self.table;[left addSubview:list];
+    NSScrollView *list=[[NSScrollView alloc]initWithFrame:NSMakeRect(8,27,leftW-16,bodyH-166)];list.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;list.hasVerticalScroller=YES;list.autohidesScrollers=YES;list.drawsBackground=NO;self.trackScroll=list;
+    self.table=[[TrackTable alloc]initWithFrame:list.bounds];self.table.rowHeight=108;self.table.intercellSpacing=NSMakeSize(0,0);self.table.backgroundColor=panel();self.table.headerView=nil;self.table.delegate=self;self.table.dataSource=self;self.table.target=self;self.table.doubleAction=@selector(openTrackEditor:);[self.table registerForDraggedTypes:@[@"it.ciapo.track-index"]];[self.table setDraggingSourceOperationMask:NSDragOperationMove forLocal:YES];self.table.usesAlternatingRowBackgroundColors=NO;NSTableColumn *col=[[NSTableColumn alloc]initWithIdentifier:@"track"];col.width=leftW-21;col.minWidth=215;col.resizingMask=NSTableColumnAutoresizingMask;[self.table addTableColumn:col];self.table.columnAutoresizingStyle=NSTableViewLastColumnOnlyAutoresizingStyle;list.documentView=self.table;[left addSubview:list];
     NSView *center=box(NSMakeRect(leftW+25,48,W-leftW-rightW-50,bodyH),panel());center.autoresizingMask=NSViewHeightSizable|NSViewWidthSizable;[root addSubview:center];
     self.trackTitle=label(@"Arrangiamento",NSMakeRect(13,bodyH-41,center.bounds.size.width-345,28),16,ink(),NSFontWeightSemibold);self.trackTitle.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;[center addSubview:self.trackTitle];
     NSSegmentedControl *mode=[NSSegmentedControl segmentedControlWithLabels:@[@"Arrangia",@"Piano roll",@"Score",@"Accordi + testo"] trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(canvasMode:)];mode.frame=NSMakeRect(center.bounds.size.width-331,bodyH-39,320,27);mode.selectedSegment=0;mode.autoresizingMask=NSViewMinXMargin|NSViewMinYMargin;[center addSubview:mode];self.modeControl=mode;
@@ -256,6 +265,8 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
     self.canvas=[[Canvas alloc]initWithFrame:self.canvasScroll.bounds];self.canvas.track=-1;self.canvas.overview=YES;__weak Studio *ws=self;self.canvas.seek=^(double b){[ws seek:b resume:YES];};self.canvas.selectTrack=^(NSInteger idx){if(ws.editorWindow)[ws closeRegionEditor:nil];[ws selectTrackIndex:idx];};self.canvas.rangeChanged=^{[ws updateRangeLabel];};self.canvas.splitAt=^(double b){[ws splitAtBeat:b];};self.canvas.regionMenu=^NSMenu*(NSInteger idx){return [ws contextMenuForTrack:idx includeRegions:YES];};
     self.canvas.dropFiles=^(NSArray<NSURL*>*urls,double beat,NSInteger track){[ws importDroppedAudio:urls beat:beat track:track];};
     self.canvas.moveAudioRegion=^(NSInteger from,NSInteger to,double a,double b,double dest){[ws moveDraggedAudioFrom:from to:to start:a end:b destination:dest];};((TrackTable*)self.table).trackMenu=^NSMenu*(NSInteger row){return [ws contextMenuForTrack:row<0?-1:[ws selectedTrack] includeRegions:NO];};self.canvas.openRegionEditor=^(NSInteger idx,double a,double b){[ws showRegionEditor:idx start:a end:b];};self.canvasScroll.documentView=self.canvas;self.mainCanvas=self.canvas;self.canvas.trackOrder=&visibleTracks;self.canvas.trackIcons=self.trackIcons;[self wirePianoCanvas:self.canvas];
+    self.mainCanvas.rowHeightChanged=^(NSInteger idx){[ws refreshTrackHeight:idx];};
+    for(NSScrollView*scroll in @[self.trackScroll,self.canvasScroll]){scroll.contentView.postsBoundsChangedNotifications=YES;[[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(trackScrollChanged:) name:NSViewBoundsDidChangeNotification object:scroll.contentView];}
     self.notation=[[NotationView alloc]initWithFrame:NSMakeRect(10,11,center.bounds.size.width-20,bodyH-118)];self.notation.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;self.notation.hidden=YES;self.notation.seek=^(double b){[ws seek:b resume:YES];};self.notation.editBar=^(NSInteger idx){[ws editChordBar:idx];};self.notation.selectedPitch=-1;self.notation.editNote=^(Unit tick,int pitch,BOOL add){[ws editScoreAt:tick pitch:pitch add:add];};[center addSubview:self.notation];
     CGFloat toolW=center.bounds.size.width-20;
     self.regionTools=[[NSView alloc]initWithFrame:NSMakeRect(10,bodyH-105,toolW,61)];self.regionTools.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;[center addSubview:self.regionTools];
@@ -346,7 +357,7 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
 }
 - (void)refreshWorkspaceWidths{
     NSScrollView*list=self.table.enclosingScrollView;
-    if(list){CGFloat w=std::max<CGFloat>(215,list.contentSize.width);self.table.tableColumns.firstObject.width=w;}
+    if(list){CGFloat w=std::max<CGFloat>(215,list.contentSize.width);self.table.tableColumns.firstObject.width=w;NSInteger selected=[self selectedTrack];[self.table reloadData];if(selected>=0)for(size_t j=0;j<visibleTracks.size();j++)if(visibleTracks[j]==(size_t)selected){[self.table selectRowIndexes:[NSIndexSet indexSetWithIndex:j] byExtendingSelection:NO];break;}}
     for(NSView*v in @[self.mixPanel,self.humanPanel]){NSScrollView*scroll=(NSScrollView*)v;NSView*doc=scroll.documentView;if(doc){CGFloat oldTop=MAX(0,NSHeight(doc.frame)-NSMaxY(scroll.contentView.bounds));[doc setFrameSize:NSMakeSize(MAX(254,scroll.contentSize.width),NSHeight(doc.frame))];[scroll.contentView scrollToPoint:NSMakePoint(0,MAX(0,NSHeight(doc.frame)-scroll.contentSize.height-oldTop))];[scroll reflectScrolledClipView:scroll.contentView];}}
     [self.mainCanvas resizeRows];
 }
@@ -383,26 +394,48 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
     [self syncInspector];
 }
 - (NSInteger)numberOfRowsInTableView:(NSTableView*)v{(void)v;return visibleTracks.size();}
-- (NSView*)tableView:(NSTableView*)v viewForTableColumn:(NSTableColumn*)column row:(NSInteger)row{
-    (void)v;(void)column;if(row<0||row>=(NSInteger)visibleTracks.size())return nil;
-    NSInteger i=visibleTracks[row];Track &tr=working.tracks[i];ChannelStrip*s=self.strips[@(i)];AudioClip*clip=self.clips[@(i)];
-    NSView*cell=[[NSView alloc]initWithFrame:NSMakeRect(0,0,215,108)];[cell addSubview:box(NSMakeRect(4,4,4,100),trackColor(row))];
-    [cell addSubview:label([NSString stringWithFormat:@"%@ %@",[self trackIcon:i],trackName(working,i)],NSMakeRect(13,85,164,20),13,ink(),NSFontWeightSemibold)];
-    NSButton*rename=btn(@"✎",NSMakeRect(179,82,31,24),self,@selector(renameRow:));rename.tag=i;rename.identifier=@"renameButton";rename.toolTip=@"Rinomina traccia";[cell addSubview:rename];
-    [cell addSubview:label(clip?@"Audio · regioni":s.instrument?s.instrument.name:@"Strumento non caricato",NSMakeRect(13,68,194,16),10,dim())];
-    NSSlider*g=[NSSlider sliderWithValue:s?s.gainDB:-3 minValue:-60 maxValue:6 target:self action:@selector(rowMixSlider:)];g.sliderType=NSSliderTypeCircular;g.tag=i*10+1;g.frame=NSMakeRect(13,33,32,32);g.continuous=YES;g.toolTip=@"Volume della traccia";[cell addSubview:g];
-    [cell addSubview:label(@"VOL",NSMakeRect(49,50,45,14),10,dim(),NSFontWeightMedium)];
-    NSTextField*gv=label([NSString stringWithFormat:@"%.0f dB",s.gainDB],NSMakeRect(49,34,52,16),11,ink());gv.identifier=@"gainValue";[cell addSubview:gv];
-    NSSlider*pan=[NSSlider sliderWithValue:s.pan minValue:-1 maxValue:1 target:self action:@selector(rowMixSlider:)];pan.sliderType=NSSliderTypeCircular;pan.tag=i*10+2;pan.frame=NSMakeRect(112,33,32,32);pan.continuous=YES;pan.toolTip=@"Panoramica della traccia";[cell addSubview:pan];
-    [cell addSubview:label(@"PAN",NSMakeRect(148,50,55,14),10,dim(),NSFontWeightMedium)];
-    NSTextField*pv=label(fabs(s.pan)<.02?@"C":[NSString stringWithFormat:@"%@ %.0f",s.pan<0?@"L":@"R",fabs(s.pan)*100],NSMakeRect(148,34,56,16),11,ink());pv.identifier=@"panValue";[cell addSubview:pv];
-    NSButton*fx=btn([NSString stringWithFormat:@"FX %lu ＋",(unsigned long)(s.fx.count+(s.insert?1:0)+(s.eqOn?1:0)+(s.compOn?1:0))],NSMakeRect(12,5,96,25),self,@selector(rowFX:));fx.tag=i;fx.identifier=@"fxButton";fx.toolTip=@"Aggiungi, apri o gestisci gli effetti della traccia";[cell addSubview:fx];
-    NSButton*m=[NSButton checkboxWithTitle:@"M" target:self action:@selector(rowMixToggle:)];m.tag=i*10+1;m.state=tr.muted?NSControlStateValueOn:NSControlStateValueOff;m.frame=NSMakeRect(116,7,43,21);m.toolTip=@"Mute";[cell addSubview:m];
-    NSButton*so=[NSButton checkboxWithTitle:@"S" target:self action:@selector(rowMixToggle:)];so.tag=i*10+2;so.state=s.solo?NSControlStateValueOn:NSControlStateValueOff;so.frame=NSMakeRect(165,7,43,21);so.toolTip=@"Solo";[cell addSubview:so];
-    for(NSView*child in cell.subviews){if(child==rename)child.autoresizingMask=NSViewMinXMargin;else if([child isKindOfClass:[NSTextField class]]&&child.frame.size.width>=150)child.autoresizingMask=NSViewWidthSizable;}
-    cell.autoresizingMask=NSViewWidthSizable;[cell setFrameSize:NSMakeSize(std::max<CGFloat>(215,column.width),108)];
-    for(NSControl*c in @[g,pan,m,so,fx,rename])c.enabled=s&&!busy;return cell;
+- (CGFloat)tableView:(NSTableView*)tableView heightOfRow:(NSInteger)row{
+    (void)tableView;if(row<0||row>=(NSInteger)visibleTracks.size())return 108;
+    return [self.mainCanvas rowHeight:visibleTracks[row] count:visibleTracks.size()];
 }
+- (NSTableRowView*)tableView:(NSTableView*)tableView rowViewForRow:(NSInteger)row{(void)tableView;(void)row;return [CiapoTrackRow new];}
+- (void)trackScrollChanged:(NSNotification*)n{
+    if(self.syncingTrackScroll||viewMode!=0||!self.mainCanvas.overview||!self.trackScroll||!self.canvasScroll)return;
+    NSClipView*from=n.object;NSScrollView*dest=from==self.trackScroll.contentView?self.canvasScroll:self.trackScroll;
+    if(from!=self.trackScroll.contentView&&from!=self.canvasScroll.contentView)return;
+    self.syncingTrackScroll=YES;NSPoint point=dest.contentView.bounds.origin;point.y=from.bounds.origin.y;
+    [dest.contentView scrollToPoint:point];[dest reflectScrolledClipView:dest.contentView];self.syncingTrackScroll=NO;
+}
+- (void)refreshTrackHeight:(NSInteger)idx{
+    for(size_t j=0;j<visibleTracks.size();j++)if(visibleTracks[j]==(size_t)idx){
+        NSIndexSet*rows=[NSIndexSet indexSetWithIndex:j];[NSAnimationContext beginGrouping];NSAnimationContext.currentContext.duration=0;[self.table noteHeightOfRowsWithIndexesChanged:rows];[NSAnimationContext endGrouping];
+        [self.table reloadDataForRowIndexes:rows columnIndexes:[NSIndexSet indexSetWithIndex:0]];break;
+    }
+}
+- (NSView*)tableView:(NSTableView*)v viewForTableColumn:(NSTableColumn*)column row:(NSInteger)row{
+    (void)v;if(row<0||row>=(NSInteger)visibleTracks.size())return nil;
+    NSInteger i=visibleTracks[row];Track &tr=working.tracks[i];ChannelStrip*s=self.strips[@(i)];AudioClip*clip=self.clips[@(i)];
+    CGFloat h=[self tableView:v heightOfRow:row],w=std::max<CGFloat>(215,column.width);BOOL detailed=h>=100,compact=h>=72;
+    NSView*cell=[[NSView alloc]initWithFrame:NSMakeRect(0,0,w,h)];NSView*stripe=box(NSMakeRect(5,5,3,h-10),trackColor(row));stripe.layer.cornerRadius=1.5;stripe.autoresizingMask=NSViewHeightSizable;[cell addSubview:stripe];
+    NSTextField*title=label([NSString stringWithFormat:@"%@ %@",[self trackIcon:i],trackName(working,i)],NSMakeRect(14,h-20,w-48,18),12,ink(),NSFontWeightSemibold);title.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;[cell addSubview:title];
+    NSButton*rename=btn(@"✎",NSMakeRect(w-30,h-22,24,20),self,@selector(renameRow:));rename.tag=i;rename.identifier=@"renameButton";rename.toolTip=@"Rinomina traccia";rename.bordered=NO;rename.contentTintColor=dim();rename.autoresizingMask=NSViewMinXMargin|NSViewMinYMargin;[cell addSubview:rename];
+    if(detailed){NSTextField*type=label(clip?@"Audio · regioni":s.instrument?s.instrument.name:@"MIDI",NSMakeRect(14,h-42,w-26,15),10,dim());type.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;[cell addSubview:type];}
+    if(compact){CGFloat cy=detailed?h-64:h-47;CGFloat half=(w-32)/2.;
+        [cell addSubview:label(@"VOL",NSMakeRect(14,cy+10,29,13),9,dim(),NSFontWeightMedium)];
+        NSTextField*gv=label([NSString stringWithFormat:@"%.0f dB",s.gainDB],NSMakeRect(45,cy+10,half-32,13),9,ink());gv.identifier=@"gainValue";[cell addSubview:gv];
+        NSSlider*g=trackSlider(s?s.gainDB:-3,-60,6,self,@selector(rowMixSlider:));g.tag=i*10+1;g.frame=NSMakeRect(14,cy-3,half-3,15);g.toolTip=@"Volume";g.enabled=s&&!busy;[cell addSubview:g];
+        CGFloat px=14+half+6;[cell addSubview:label(@"PAN",NSMakeRect(px,cy+10,29,13),9,dim(),NSFontWeightMedium)];
+        NSTextField*pv=label(fabs(s.pan)<.02?@"C":[NSString stringWithFormat:@"%@ %.0f",s.pan<0?@"L":@"R",fabs(s.pan)*100],NSMakeRect(px+31,cy+10,half-31,13),9,ink());pv.identifier=@"panValue";[cell addSubview:pv];
+        NSSlider*pan=trackSlider(s.pan,-1,1,self,@selector(rowMixSlider:));pan.tag=i*10+2;pan.frame=NSMakeRect(px,cy-3,half-5,15);pan.toolTip=@"Panoramica";pan.enabled=s&&!busy;[cell addSubview:pan];
+    }
+    CGFloat controlsY=detailed?h-91:compact?3:2;
+    NSButton*fx=btn([NSString stringWithFormat:@"FX %lu ＋",(unsigned long)(s.fx.count+(s.insert?1:0)+(s.eqOn?1:0)+(s.compOn?1:0))],NSMakeRect(12,controlsY,89,20),self,@selector(rowFX:));fx.tag=i;fx.identifier=@"fxButton";fx.toolTip=@"Gestisci effetti";fx.bordered=NO;fx.contentTintColor=dim();[cell addSubview:fx];
+    NSButton*m=[NSButton buttonWithTitle:@"M" target:self action:@selector(rowMixToggle:)];[m setButtonType:NSButtonTypePushOnPushOff];m.tag=i*10+1;m.identifier=@"muteToggle";m.state=tr.muted?NSControlStateValueOn:NSControlStateValueOff;m.frame=NSMakeRect(w-77,controlsY,30,19);m.bordered=NO;m.toolTip=@"Mute";m.autoresizingMask=NSViewMinXMargin;[cell addSubview:m];
+    NSButton*so=[NSButton buttonWithTitle:@"S" target:self action:@selector(rowMixToggle:)];[so setButtonType:NSButtonTypePushOnPushOff];so.tag=i*10+2;so.identifier=@"soloToggle";so.state=s.solo?NSControlStateValueOn:NSControlStateValueOff;so.frame=NSMakeRect(w-42,controlsY,30,19);so.bordered=NO;so.toolTip=@"Solo";so.autoresizingMask=NSViewMinXMargin;[cell addSubview:so];
+    [self styleTrackToggle:m];[self styleTrackToggle:so];for(NSControl*c in @[m,so,fx,rename])c.enabled=s&&!busy;
+    return cell;
+}
+- (void)styleTrackToggle:(NSButton*)b{BOOL on=b.state==NSControlStateValueOn;b.wantsLayer=YES;b.layer.cornerRadius=3;b.layer.backgroundColor=(on?rgb(106,122,113):rgb(48,52,56)).CGColor;b.layer.borderWidth=.5;b.layer.borderColor=rgb(89,96,98).CGColor;b.contentTintColor=on?ink():dim();}
 - (void)tableViewSelectionDidChange:(NSNotification*)n{(void)n;NSInteger r=self.table.selectedRow;if(r<0||r>=(NSInteger)visibleTracks.size())return;lastSelectedTrack=visibleTracks[r];[self syncInspector];}
 - (void)rowMixSlider:(NSSlider*)sender{
     NSInteger i=sender.tag/10;ChannelStrip*s=self.strips[@(i)];if(!s||busy)return;
@@ -557,7 +590,7 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
 #include "VoiceOperations.h"
 - (void)channelChanged:(id)sender{(void)sender;NSInteger i=[self selectedTrack];if(i<0||busy||self.clips[@(i)])return;working.tracks[i].route=(int)self.channelMenu.indexOfSelectedItem-1;[self rebuildSequence];}
 - (void)closeEditors{for(NSWindow*w in self.pluginWindows.allValues)[w close];[self.pluginWindows removeAllObjects];[self.factories removeAllObjects];}
-- (void)newEngine{[self closeRegionEditor:nil];[self removeMixerTaps];[self pause];[self closeEditors];[self.engine stop];self.sequence=nil;sequenceValid=NO;[self.strips removeAllObjects];[self.clips removeAllObjects];self.clickPlayer=nil;self.engine=[AVAudioEngine new];visibleTracks.clear();[self.trackIcons removeAllObjects];cursor=0;lastSelectedTrack=-1;clipboardKind=0;[self.canvas resetView];}
+- (void)newEngine{if(transcribing)[self clearVoiceRun];[self closeRegionEditor:nil];[self removeMixerTaps];[self pause];[self closeEditors];[self.engine stop];self.sequence=nil;sequenceValid=NO;[self.strips removeAllObjects];[self.clips removeAllObjects];self.clickPlayer=nil;self.engine=[AVAudioEngine new];visibleTracks.clear();[self.trackIcons removeAllObjects];cursor=0;lastSelectedTrack=-1;clipboardKind=0;[self.canvas resetView];}
 - (void)ensureStrips{for(size_t i:visibleTracks)if(!self.strips[@(i)]){@try{ChannelStrip*s=[ChannelStrip new];if(!self.clips[@(i)])s.instrument=defaultInstrument();self.strips[@(i)]=s;}@catch(NSException*e){[self message:e.reason];}}}
 - (void)openMidi:(id)sender{(void)sender;[self importMidi:NO];}
 - (void)addMidi:(id)sender{(void)sender;[self importMidi:loaded];}
@@ -616,7 +649,13 @@ static BOOL stripAudible(BOOL muted,BOOL solo,BOOL anySolo){return !muted&&(!any
     if(NSWidth(split.subviews[2].frame)<oldRight+20||NSWidth(split.subviews[1].frame)<609)return 15;
     [self resetWorkspaceWidths:nil];fprintf(stdout,"Workspace: both horizontal dividers resize panes with usable content widths.\n");
     auto bytes=(const uint8_t*)d.bytes;working=read(Bytes(bytes,bytes+d.length));original=working;loaded=YES;self.sourceURL=[NSURL fileURLWithPath:[NSString stringWithUTF8String:file]];[self refreshTracks:-1];[self ensureStrips];[self rebuildGraph];if(!sequenceValid||visibleTracks.size()<2)return 4;
-    NSInteger i=visibleTracks.front();[self reorderTrack:i insertion:visibleTracks.size()];if(visibleTracks.back()!=(size_t)i||[self selectedTrack]!=i)return 5;
+    NSInteger i=visibleTracks.front();
+    // The table and arrangement use exactly one authoritative row-height map.
+    self.mainCanvas.track=i;[self.mainCanvas resizeSelected:40];CGFloat expected=[self.mainCanvas rowHeight:i count:visibleTracks.size()];
+    if(fabs([self tableView:self.table heightOfRow:0]-expected)>.1||fabs(NSHeight([self.table rectOfRow:0])-expected)>.5)return 48;
+    [self.mainCanvas resizeSelected:-160];if(fabs([self tableView:self.table heightOfRow:0]-44)>.1)return 49;[self.mainCanvas resizeSelected:64];
+    fprintf(stdout,"Track rows: timeline and track list share exact heights, including compact minimum.\n");
+    [self reorderTrack:i insertion:visibleTracks.size()];if(visibleTracks.back()!=(size_t)i||[self selectedTrack]!=i)return 5;
     [self rebuildSequence];auto sorted=visibleTracks;std::sort(sorted.begin(),sorted.end());NSInteger offset=self.sequence.tracks.count==sorted.size()+1?1:0;for(size_t j=0;j<sorted.size();j++)if(self.strips[@(sorted[j])].instrument&&self.sequence.tracks[j+offset].destinationAudioUnit!=self.strips[@(sorted[j])].instrument)return 6;
     self.trackIcons[@(i)]=@"🎹";[self showRegionEditor:i start:0 end:2];if(!self.editorWindow||self.canvas!=self.editorCanvas||self.mainCanvas==self.canvas)return 7;
     auto old=working.tracks[i].notes();if(old.empty())return 8;
@@ -731,6 +770,7 @@ static int mediaSelfTest(){@autoreleasepool{@try{try{
     NSURL*voiceStereo=stereoVoiceFile(c.url,&e);if(!voiceStereo)return 16;AVAudioFile*stereoFile=[[AVAudioFile alloc]initForReading:voiceStereo error:&e];if(!stereoFile||stereoFile.processingFormat.channelCount!=2||stereoFile.length!=c.file.length)return 17;stereoFile=nil;if(![voiceStereo isEqual:c.url])[[NSFileManager defaultManager]removeItemAtURL:voiceStereo error:NULL];
     auto incoming=ciapo::region::copyAudio(c->regions,.05,.175,48000);AudioClip*merged=mergeAudioMedia(copy,c,incoming,.5,.125,AUDIO_CAP,&e);if(!merged||merged.file.processingFormat.channelCount!=2||merged->regions.size()!=3||fabs(merged.endSeconds-.625)>.002||copy->regions.size()!=2)return 18;
     NSURL*voiceAnalysis=voiceAnalysisFile(c.url,&e);if(!voiceAnalysis)return 19;AVAudioFile*voiceFile=[[AVAudioFile alloc]initForReading:voiceAnalysis error:&e];if(!voiceFile||voiceFile.processingFormat.channelCount!=1||fabs(voiceFile.processingFormat.sampleRate-16000)>.1||voiceFile.length<3800||voiceFile.length>4200)return 20;voiceFile=nil;[[NSFileManager defaultManager]removeItemAtURL:voiceAnalysis error:NULL];
+    AVAudioFile*chunkSource=[[AVAudioFile alloc]initForReading:stereoURL commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:&e];NSURL*chunkURL=voiceAnalysisChunk(chunkSource,6000,6000,&e);if(!chunkURL)return 33;AVAudioFile*chunkFile=[[AVAudioFile alloc]initForReading:chunkURL error:&e];if(!chunkFile||chunkFile.processingFormat.channelCount!=1||fabs(chunkFile.processingFormat.sampleRate-16000)>.1||chunkFile.length<1800||chunkFile.length>2200)return 34;chunkFile=nil;[[NSFileManager defaultManager]removeItemAtURL:chunkURL error:NULL];
     Midi song;song.ppq=480;song.tracks.resize(2);song.tracks[0].events={{0,0xff,0x51,{7,161,32}}};song.tracks[1].events={{0,0xb0,0,{123,0}},{3840,0xff,0x2f,{}}};
     NSString*words=alignedVoiceText(@[@{@"text":@"Ciao",@"start":@0.1,@"end":@0.3},@{@"text":@"mondo",@"start":@2.1,@"end":@2.2}],song,nil,0);if(![words isEqual:@"Ciao\nmondo"])return 21;
     copy.startSeconds=2.1;NSString*shifted=alignedVoiceText(@[@{@"text":@"voce",@"start":@0.02,@"end":@0.1}],song,copy,0);if(![shifted isEqual:@"\nvoce"])return 22;
@@ -789,3 +829,4 @@ static int mixerSelfTest(){@autoreleasepool{@try{
     [pa stop];[pb stop];[e stop];fprintf(stdout,"Mixer rendered PCM: isolated live insert, compressor and EQ; independent mute/solo restoration and +6 dB gain passed.\n");return 0;
 }@catch(NSException*x){fprintf(stderr,"Mixer: %s\n",x.reason.UTF8String);return 20;}}}
 int main(int argc,const char*argv[]){if(argc==3&&std::string(argv[1])=="--workspace-self-test"){@autoreleasepool{@try{try{[NSApplication sharedApplication];Studio*s=[Studio new];return [s workspaceRegression:argv[2]];}catch(const std::exception&e){fprintf(stderr,"Workspace: %s\n",e.what());return 24;}}@catch(NSException*x){fprintf(stderr,"Workspace: %s\n",x.reason.UTF8String);return 25;}}}if(argc==2&&std::string(argv[1])=="--piano-audio-self-test")return pianoAudioSelfTest();if(argc==2&&std::string(argv[1])=="--mixer-self-test")return mixerSelfTest();if(argc==2&&std::string(argv[1])=="--media-self-test")return mediaSelfTest();if(argc==3&&std::string(argv[1])=="--project-self-test")return projectSelfTest(argv[2]);if(argc==3&&std::string(argv[1])=="--audio-self-test")return audioSelfTest(argv[2]);if(argc==4&&std::string(argv[1])=="--score-self-test")return scoreSelfTest(argv[2],argv[3]);@autoreleasepool{NSApplication*app=[NSApplication sharedApplication];[app setActivationPolicy:NSApplicationActivationPolicyRegular];Studio*d=[Studio new];app.delegate=d;[app run];}return 0;}
+

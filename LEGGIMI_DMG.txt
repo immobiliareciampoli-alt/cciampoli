@@ -1,4 +1,4 @@
-CIAPÒ STUDIO / 0.9.5
+CIAPÒ STUDIO / 0.9.6
 Ambiente di composizione MIDI nativo per macOS · Prototipo sperimentale
 
 INSTALLAZIONE
@@ -231,3 +231,14 @@ NOVITÀ 0.9.4 – FORME D’ONDA STEREO
 Ogni regione mostra due corsie separate L e R, in arrangiamento e nell’editor. Lo stereo usa picchi reali distinti; il mono è etichettato e rappresentato su entrambi i lati senza inventare stereo.
 
 0.9.5: comandi di traccia compatti con rotativi Volume e Pan, M/S, FX; metronomo sincronizzato al tempo del progetto, escluso dall’esportazione WAV; clic sul BPM per stimare il tempo della regione audio selezionata e cambiare la griglia e la velocità MIDI. La stima è indicativa, può confondere tempo doppio/metà; non modifica la velocità dei file audio.
+
+
+NOVITÀ 0.9.6 — TRACCE & VOCE
+• Selezione antracite, cursori neutri e colori attenuati. Le righe di sinistra
+  seguono le altezze dell’arrangiamento e il suo scorrimento verticale; le righe
+  più piccole mostrano nome, FX, M e S. Allarga per volume e pan.
+• Riconosci voce: intervalli di 35 secondi convertiti in mono PCM e timestamp
+  ricondotti al file originale. Mac locale quando supportato; Apple online è
+  un'alternativa esplicita che trasmette l'audio ad Apple. Si può annullare.
+  OpenAI resta opzionale, con chiave e fatturazione separate. Il riconoscimento
+  del canto, la disponibilità del servizio e i permessi vanno provati sul Mac.

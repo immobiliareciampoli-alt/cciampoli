@@ -1,4 +1,4 @@
-# Ciapò Studio 0.9.5 — Workspace & Voice Edition
+# Ciapò Studio 0.9.6 — Workspace & Voice Edition
 
 Prototipo macOS per composizione MIDI, piano roll, Score, MusicXML e PDF, accordi e testo, mixer multitraccia e Audio Units. Progetti .ciapo con MIDI originale e modificato, mixer, stato AU quando disponibile e supporti audio incorporati.
 
@@ -28,3 +28,6 @@ e quantizzazione visiva del ritmo facoltativa.
 0.9.4: separate left/right waveform lanes derived from source-channel peaks; mono clips clearly labelled with identical dual-mono waveforms.
 
 0.9.5: comandi di traccia compatti con rotativi Volume e Pan, M/S, FX; metronomo sincronizzato al tempo del progetto, escluso dall’esportazione WAV; clic sul BPM per stimare il tempo della regione audio selezionata e cambiare la griglia e la velocità MIDI. La stima è indicativa, può confondere tempo doppio/metà; non modifica la velocità dei file audio.
+
+
+0.9.6: righe di traccia sincronizzate con l’arrangiamento e selezione grafite; riconoscimento vocale a intervalli brevi, con alternativa Apple online esplicita e annullamento. I servizi effettivi richiedono test sul Mac dell’utente.

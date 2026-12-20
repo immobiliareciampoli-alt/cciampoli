@@ -24,11 +24,17 @@ static NSString* alignedVoiceText(NSArray*parts,const Midi&m,AudioClip*clip,doub
     NSMutableArray*out=[NSMutableArray array];for(NSInteger i=0;i<=last;i++)[out addObject:lines[@(i)]?[lines[@(i)] componentsJoinedByString:@" "]:@""];
     return [out componentsJoinedByString:@"\n"];
 }
-static NSURL* voiceAnalysisFile(NSURL*source,NSError**error){
-    AVAudioFile*inFile=[[AVAudioFile alloc]initForReading:source commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:error];if(!inFile)return nil;
-    if(inFile.length/inFile.processingFormat.sampleRate>720){if(error)*error=[NSError errorWithDomain:@"CiapoVoice" code:1 userInfo:@{NSLocalizedDescriptionKey:@"Analizza una voce isolata di massimo 12 minuti alla volta."}];return nil;}
+// Convert one source interval to a small mono PCM file; timestamps from a
+// recognition request remain relative to its first original sample.
+static NSURL* voiceAnalysisChunk(AVAudioFile*inFile,int64_t first,int64_t count,NSError**error){
+    if(!inFile||first<0||count<=0||first+count>inFile.length)return nil;
     AVAudioFormat*fmt=[[AVAudioFormat alloc]initStandardFormatWithSampleRate:16000 channels:1];NSURL*url=mediaTemp(@"wav");
     NSDictionary*settings=@{AVFormatIDKey:@(kAudioFormatLinearPCM),AVSampleRateKey:@16000,AVNumberOfChannelsKey:@1,AVLinearPCMBitDepthKey:@16,AVLinearPCMIsFloatKey:@NO};
     AVAudioFile*out=[[AVAudioFile alloc]initForWriting:url settings:settings commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:error];if(!out)return nil;
-    BOOL ok=appendAudioFrames(inFile,out,0,inFile.length,fmt,error);out=nil;if(!ok){[[NSFileManager defaultManager]removeItemAtURL:url error:NULL];return nil;}return url;
+    BOOL ok=appendAudioFrames(inFile,out,first,count,fmt,error);out=nil;if(!ok){[[NSFileManager defaultManager]removeItemAtURL:url error:NULL];return nil;}return url;
+}
+static NSURL* voiceAnalysisFile(NSURL*source,NSError**error){
+    AVAudioFile*inFile=[[AVAudioFile alloc]initForReading:source commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:error];if(!inFile)return nil;
+    if(inFile.length/inFile.processingFormat.sampleRate>720){if(error)*error=[NSError errorWithDomain:@"CiapoVoice" code:1 userInfo:@{NSLocalizedDescriptionKey:@"Analizza una voce isolata di massimo 12 minuti alla volta."}];return nil;}
+    return voiceAnalysisChunk(inFile,0,inFile.length,error);
 }

@@ -82,7 +82,7 @@
     for(size_t j=0;j<visibleTracks.size();j++)if(visibleTracks[j]==(size_t)i){NSView*row=[self.table viewAtColumn:0 row:j makeIfNecessary:NO];if(row)[views addObject:row];break;}
     for(NSView*view in views)for(NSView*v in view.subviews){if(v==skip)continue;
         if([v isKindOfClass:[NSSlider class]]){NSSlider*slider=(NSSlider*)v;slider.doubleValue=slider.tag%10==1?s.gainDB:s.pan;slider.enabled=!busy;}
-        else if([v isKindOfClass:[NSButton class]]){NSButton*b=(NSButton*)v;if([v.identifier isEqual:@"fxButton"])b.title=[NSString stringWithFormat:@"FX %lu ＋",(unsigned long)(s.fx.count+(s.insert?1:0)+(s.eqOn?1:0)+(s.compOn?1:0))];else if(b.tag==i*10+1)b.state=working.tracks[i].muted?NSControlStateValueOn:NSControlStateValueOff;else if(b.tag==i*10+2)b.state=s.solo?NSControlStateValueOn:NSControlStateValueOff;b.enabled=!busy;}
+        else if([v isKindOfClass:[NSButton class]]){NSButton*b=(NSButton*)v;if([v.identifier isEqual:@"fxButton"])b.title=[NSString stringWithFormat:@"FX %lu ＋",(unsigned long)(s.fx.count+(s.insert?1:0)+(s.eqOn?1:0)+(s.compOn?1:0))];else if(b.tag==i*10+1)b.state=working.tracks[i].muted?NSControlStateValueOn:NSControlStateValueOff;else if(b.tag==i*10+2)b.state=s.solo?NSControlStateValueOn:NSControlStateValueOff;b.enabled=!busy;if([b.identifier isEqual:@"muteToggle"]||[b.identifier isEqual:@"soloToggle"])[self styleTrackToggle:b];}
         else if([v.identifier isEqual:@"gainValue"])((NSTextField*)v).stringValue=[NSString stringWithFormat:@"%.1f dB",s.gainDB];
         else if([v.identifier isEqual:@"panValue"])((NSTextField*)v).stringValue=fabs(s.pan)<.02?@"C":[NSString stringWithFormat:@"%@ %.0f",s.pan<0?@"L":@"R",fabs(s.pan)*100];
     }
@@ -125,3 +125,4 @@
 }
 - (void)moveTrackUp:(id)sender{(void)sender;NSInteger i=[self selectedTrack];auto p=std::find(visibleTracks.begin(),visibleTracks.end(),(size_t)i);if(p!=visibleTracks.end()&&p!=visibleTracks.begin())[self reorderTrack:i insertion:(p-visibleTracks.begin())-1];}
 - (void)moveTrackDown:(id)sender{(void)sender;NSInteger i=[self selectedTrack];auto p=std::find(visibleTracks.begin(),visibleTracks.end(),(size_t)i);if(p!=visibleTracks.end()&&p+1!=visibleTracks.end())[self reorderTrack:i insertion:(p-visibleTracks.begin())+2];}
+

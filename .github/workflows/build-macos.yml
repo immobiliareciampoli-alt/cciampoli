@@ -101,10 +101,10 @@ jobs:
           test -s "${RUNNER_TEMP}/ciapo-brand-volume/.VolumeIcon.icns"
           hdiutil detach "${RUNNER_TEMP}/ciapo-brand-volume"
           trap - EXIT
-          hdiutil convert "${RUNNER_TEMP}/ciapo-rw.dmg" -ov -format UDZO -o 'release/Ciapo_Studio_0.9.5_Mac.dmg'
-          hdiutil verify 'release/Ciapo_Studio_0.9.5_Mac.dmg'
+          hdiutil convert "${RUNNER_TEMP}/ciapo-rw.dmg" -ov -format UDZO -o 'release/Ciapo_Studio_0.9.6_Mac.dmg'
+          hdiutil verify 'release/Ciapo_Studio_0.9.6_Mac.dmg'
           mkdir -p "${RUNNER_TEMP}/ciapo-dmg"
-          hdiutil attach 'release/Ciapo_Studio_0.9.5_Mac.dmg' -readonly -nobrowse -mountpoint "${RUNNER_TEMP}/ciapo-dmg"
+          hdiutil attach 'release/Ciapo_Studio_0.9.6_Mac.dmg' -readonly -nobrowse -mountpoint "${RUNNER_TEMP}/ciapo-dmg"
           trap 'hdiutil detach "${RUNNER_TEMP}/ciapo-dmg"' EXIT
           test -x "${RUNNER_TEMP}/ciapo-dmg/Ciapo Studio.app/Contents/MacOS/CiapoStudio"
           codesign --verify --strict --verbose=2 "${RUNNER_TEMP}/ciapo-dmg/Ciapo Studio.app"
@@ -113,11 +113,12 @@ jobs:
           test -s "${RUNNER_TEMP}/ciapo-dmg/.VolumeIcon.icns"
           cmp "${RUNNER_TEMP}/ciapo-dmg/.VolumeIcon.icns" "${RUNNER_TEMP}/ciapo-dmg/Ciapo Studio.app/Contents/Resources/CiapoIcon.icns"
           xcrun GetFileInfo -aC "${RUNNER_TEMP}/ciapo-dmg" | grep -Fx 1
-          shasum -a 256 'release/Ciapo_Studio_0.9.5_Mac.dmg'
+          shasum -a 256 'release/Ciapo_Studio_0.9.6_Mac.dmg'
       - name: Upload DMG
         uses: actions/upload-artifact@v4
         with:
           name: Ciapo-Studio-Mac-DMG
-          path: release/Ciapo_Studio_0.9.5_Mac.dmg
+          path: release/Ciapo_Studio_0.9.6_Mac.dmg
           if-no-files-found: error
           retention-days: 7
+

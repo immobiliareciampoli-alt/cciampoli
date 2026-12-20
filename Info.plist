@@ -8,11 +8,12 @@
   <key>CFBundleIdentifier</key><string>it.ciapo.studio</string>
   <key>CFBundleIconFile</key><string>CiapoIcon.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.9.5</string>
-  <key>CFBundleVersion</key><string>14</string>
+  <key>CFBundleShortVersionString</key><string>0.9.6</string>
+  <key>CFBundleVersion</key><string>15</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>Ciapò Studio usa il microfono solo quando avvii la registrazione vocale.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>Ciapò Studio riconosce le parole della voce selezionata e le dispone sulle battute; il riconoscimento locale non invia l’audio.</string>
 </dict>
 </plist>
+
