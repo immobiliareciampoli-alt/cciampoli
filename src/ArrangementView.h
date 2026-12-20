@@ -84,7 +84,7 @@ static NSSlider* trackSlider(double value,double low,double high,id target,SEL a
     NSInteger _resizeTrack;
     CGFloat _initialY,_initialHeight,_pointerX;
     double _anchorBeat;
-    BOOL _pitchReady,_pianoGesture,_pianoAdding,_pianoResizing,_pianoChanged,_pianoKeyHeld,_pianoMarquee,_velocityGesture,_resizeStart,_collapseOnClick;
+    BOOL _pitchReady,_scissorGesture,_velocityBrush,_velocityPreviewOnly,_pianoGesture,_pianoAdding,_pianoResizing,_pianoChanged,_pianoKeyHeld,_pianoMarquee,_velocityGesture,_resizeStart,_collapseOnClick;
     int _pianoLo,_pianoHi,_auditionPitch,_auditionChannel,_auditionVelocity;
     NSInteger _noteTrack,_noteIndex,_auditionTrack;
     Note _draft,_sourceNote;
@@ -92,6 +92,14 @@ static NSSlider* trackSlider(double value,double low,double high,id target,SEL a
     std::vector<size_t> _pianoIndices;
     NSPoint _pianoDown,_marqueeEnd;
     int _velocityAnchor;
+    NSInteger _velocityHitIndex;
+    std::vector<Note> _strokeNotes;
+    std::map<size_t,int> _velocityEdits;
+    std::map<size_t,Tick> _scissorCuts;
+    NSPoint _strokeLast;
+    NSUInteger _auditionGeneration;
+    double _lastVelocityAudition;
+    Note _lastVelocityNote;
     double _pitchScroll,_pianoOriginDown;
 }
 - (instancetype)initWithFrame:(NSRect)f{if((self=[super initWithFrame:f])){_heights=[NSMutableDictionary dictionary];_zoom=1;_track=-1;_selectionTrack=-1;_pianoGrid=.25;_noteTrack=-1;_noteIndex=-1;_auditionPitch=-1;_auditionTrack=-1;[self registerForDraggedTypes:@[NSPasteboardTypeFileURL]];}return self;}
@@ -147,14 +155,23 @@ static NSSlider* trackSlider(double value,double low,double high,id target,SEL a
     Tick a=0xfffffff,b=0;int lo=127,hi=0;for(auto i:indices){auto n=all[i];a=std::min(a,n.start);b=std::max(b,n.end);lo=std::min(lo,n.pitch);hi=std::max(hi,n.pitch);}double span=std::max(1.,(double)(b-a)/self.midi->ppq*1.3);self.zoom=std::clamp([self totalBeats]/span,1.,std::max(64.,[self totalBeats]));self.originBeat=std::max(0.,(double)a/self.midi->ppq-span*.12);[self clampOrigin];int pspan=std::clamp(hi-lo+7,12,128);_pianoLo=std::clamp((lo+hi-pspan+1)/2,0,128-pspan);_pianoHi=_pianoLo+pspan-1;_pitchReady=YES;[self setNeedsDisplay:YES];
 }
 - (void)stopPianoAudition{
-    if(_auditionPitch>=0&&self.auditionNote)self.auditionNote(_auditionTrack,_auditionPitch,_auditionChannel,_auditionVelocity,NO);
+    ++_auditionGeneration;if(_auditionPitch>=0&&self.auditionNote)self.auditionNote(_auditionTrack,_auditionPitch,_auditionChannel,_auditionVelocity,NO);
     _auditionPitch=-1;_auditionTrack=-1;[self setNeedsDisplay:YES];
 }
 - (void)playPianoPitch:(int)p channel:(int)c velocity:(int)v{
-    if(_auditionPitch==p&&_auditionChannel==c&&_auditionTrack==self.track)return;[self stopPianoAudition];_auditionPitch=p;_auditionChannel=c;_auditionVelocity=v;_auditionTrack=self.track;
+    if(_auditionPitch==p&&_auditionChannel==c&&_auditionTrack==self.track&&_auditionVelocity==v)return;[self stopPianoAudition];_auditionPitch=p;_auditionChannel=c;_auditionVelocity=v;_auditionTrack=self.track;
     if(self.auditionNote)self.auditionNote(self.track,p,c,v,YES);[self setNeedsDisplay:YES];
 }
-- (void)cancelPianoInteraction{_pianoGesture=_pianoAdding=_pianoResizing=_pianoKeyHeld=_pianoMarquee=_velocityGesture=_collapseOnClick=NO;_pianoDrafts.clear();[self stopPianoAudition];}
+- (void)releaseVelocityAudition{
+    if(_auditionPitch<0)return;NSUInteger generation=_auditionGeneration;__weak Canvas*ws=self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(.18*NSEC_PER_SEC)),dispatch_get_main_queue(),^{Canvas*cv=ws;if(cv&&cv->_auditionGeneration==generation)[cv stopPianoAudition];});
+}
+- (void)auditionVelocityNote:(const Note&)n force:(BOOL)force{
+    double now=NSProcessInfo.processInfo.systemUptime;
+    if(!force&&now-_lastVelocityAudition<.12)return;
+    _lastVelocityAudition=now;_lastVelocityNote=n;[self playPianoPitch:n.pitch channel:n.channel velocity:n.velocity];
+}
+- (void)cancelPianoInteraction{_scissorGesture=_velocityBrush=_velocityPreviewOnly=NO;_strokeNotes.clear();_velocityEdits.clear();_scissorCuts.clear();_pianoGesture=_pianoAdding=_pianoResizing=_pianoKeyHeld=_pianoMarquee=_velocityGesture=_collapseOnClick=NO;_pianoDrafts.clear();[self stopPianoAudition];}
 - (BOOL)resignFirstResponder{[self cancelPianoInteraction];return [super resignFirstResponder];}
 - (void)preparePianoGesture:(const std::vector<Note>&)all indices:(const std::vector<size_t>&)indices{
     _pianoIndices=indices;_pianoSources.clear();for(auto i:indices)_pianoSources.push_back(all[i]);_pianoDrafts=_pianoSources;_pianoChanged=NO;_pianoGesture=YES;
@@ -164,27 +181,51 @@ static NSSlider* trackSlider(double value,double low,double high,id target,SEL a
 }
 - (NSInteger)velocityHit:(NSPoint)p notes:(const std::vector<Note>&)notes{
     auto chosen=[self selectedPianoIndices];std::set<size_t> sel(chosen.begin(),chosen.end());NSInteger best=-1;double cost=1e20;
-    for(size_t j=0;j<notes.size();j++){auto&n=notes[j];double x=[self xBeat:(double)n.start/self.midi->ppq];if(x<[self left]||x>NSWidth(self.bounds)||fabs(x-p.x)>9)continue;double c=fabs(x-p.x)*12+fabs([self velocityY:n.velocity]-p.y)-(sel.count(j)?8:0);if(c<cost){best=j;cost=c;}}return best;
+    for(size_t j=0;j<notes.size();j++){auto&n=notes[j];double x=[self xBeat:(double)n.start/self.midi->ppq],y=[self velocityY:n.velocity];if(x<[self left]||x>NSWidth(self.bounds))continue;double dist=hypot(x-p.x,y-p.y);if(dist>8)continue;double c=dist-(sel.count(j)?.15:0);if(c<cost){best=j;cost=c;}}return best;
+}
+- (void)paintVelocityFrom:(NSPoint)a to:(NSPoint)b{
+    CGFloat l=[self left],w=NSWidth(self.bounds);a.x=std::clamp<CGFloat>(a.x,l,w);b.x=std::clamp<CGFloat>(b.x,l,w);
+    double minX=std::min(a.x,b.x)-3,maxX=std::max(a.x,b.x)+3;NSInteger audition=-1;double closest=1e30;
+    for(size_t j=0;j<_strokeNotes.size();j++){auto&n=_strokeNotes[j];double x=[self xBeat:(double)n.start/self.midi->ppq];if(x>maxX)break;if(x<minX||x<l||x>w)continue;double y;if(!ciapo::edit::strokeYAtX(x,a.x,a.y,b.x,b.y,3,y))continue;
+        int value=[self velocityAtY:y];_velocityEdits[j]=value;double distance=fabs(x-b.x);if(distance<closest){closest=distance;audition=j;}
+    }
+    _pianoIndices.clear();_pianoSources.clear();_pianoDrafts.clear();_pianoChanged=NO;
+    for(auto&entry:_velocityEdits){auto n=_strokeNotes[entry.first];_pianoIndices.push_back(entry.first);_pianoSources.push_back(n);_pianoChanged|=n.velocity!=entry.second;n.velocity=entry.second;_pianoDrafts.push_back(n);}
+    if(audition>=0){auto n=_strokeNotes[audition];n.velocity=_velocityEdits[audition];_lastVelocityNote=n;[self auditionVelocityNote:n force:_auditionPitch<0];}
+    [self setNeedsDisplay:YES];
+}
+- (void)cutStrokeFrom:(NSPoint)a to:(NSPoint)b modifiers:(NSEventModifierFlags)mod{
+    CGFloat l=[self left],w=NSWidth(self.bounds),top=32,bottom=[self velocityTop];double maxX=std::max(a.x,b.x),minX=std::min(a.x,b.x);double grid=(mod&NSEventModifierFlagOption)?0:self.pianoGrid;
+    for(size_t j=0;j<_strokeNotes.size();j++){
+        auto&n=_strokeNotes[j];if(_scissorCuts.count(j)||n.pitch<_pianoLo||n.pitch>_pianoHi)continue;NSRect r=[self pianoRect:n];
+        if(NSMinX(r)>maxX)break;if(NSMaxX(r)<minX)continue;double x=0;
+        if(!ciapo::edit::strokeRectX(a.x,a.y,b.x,b.y,std::max<double>(l,NSMinX(r)),std::max<double>(top,NSMinY(r)),std::min<double>(w,NSMaxX(r)),std::min<double>(bottom,NSMaxY(r)),x))continue;
+        Tick cut=ciapo::edit::strokeCutTick(n,self.midi->ppq,[self beatAt:x snap:NO],grid);if(cut>n.start&&cut<n.end)_scissorCuts[j]=cut;
+    }
+    [self setNeedsDisplay:YES];
 }
 - (BOOL)pianoMouseDownAt:(NSPoint)p clicks:(NSInteger)clicks modifiers:(NSEventModifierFlags)mod{
-    if(![self isPiano]||p.y<32)return NO;[self initialPitchRange];auto notes=self.midi->tracks[self.track].notes();auto indices=[self selectedPianoIndices];BOOL toggle=(mod&NSEventModifierFlagCommand)!=0,add=(mod&NSEventModifierFlagShift)!=0;_pianoDown=p;_pianoOriginDown=self.originBeat;_pianoAdding=_pianoResizing=_resizeStart=_pianoChanged=_collapseOnClick=NO;
+    if(![self isPiano]||p.y<32)return NO;[self stopPianoAudition];[self initialPitchRange];auto notes=self.midi->tracks[self.track].notes();auto indices=[self selectedPianoIndices];BOOL toggle=(mod&NSEventModifierFlagCommand)!=0,add=(mod&NSEventModifierFlagShift)!=0;_pianoDown=p;_pianoOriginDown=self.originBeat;_pianoAdding=_pianoResizing=_resizeStart=_pianoChanged=_collapseOnClick=NO;
     if(p.y>=[self velocityTop]){
-        if(p.x<[self left]||p.y<[self velocityTop]+19)return YES;NSInteger hit=[self velocityHit:p notes:notes];if(hit<0)return YES;
-        if(toggle||add){auto it=std::find(indices.begin(),indices.end(),(size_t)hit);if(it==indices.end())indices.push_back(hit);else if(toggle)indices.erase(it);std::vector<Note> chosen;for(auto i:indices)chosen.push_back(notes[i]);[self selectPianoNotes:chosen];return YES;}
-        if(std::find(indices.begin(),indices.end(),(size_t)hit)==indices.end()){[self selectPianoNote:notes[hit]];indices={(size_t)hit};}
-        _velocityAnchor=notes[hit].velocity;_velocityGesture=YES;[self preparePianoGesture:notes indices:indices];[self updateVelocityDraft:[self velocityAtY:p.y]];return YES;
+        if(p.x<[self left]||p.y<[self velocityTop]+19)return YES;NSInteger hit=[self velocityHit:p notes:notes];
+        if(toggle||add){if(hit<0)return YES;auto it=std::find(indices.begin(),indices.end(),(size_t)hit);if(it==indices.end())indices.push_back(hit);else if(toggle)indices.erase(it);std::vector<Note> chosen;for(auto i:indices)chosen.push_back(notes[i]);[self selectPianoNotes:chosen];_velocityPreviewOnly=YES;[self auditionVelocityNote:notes[hit] force:YES];return YES;}
+        _strokeNotes=notes;_strokeLast=p;_velocityHitIndex=hit;_velocityEdits.clear();_velocityGesture=YES;_velocityBrush=hit<0;
+        if(hit>=0){
+            if(std::find(indices.begin(),indices.end(),(size_t)hit)==indices.end()){[self selectPianoNote:notes[hit]];indices={(size_t)hit};}
+            _velocityAnchor=notes[hit].velocity;[self preparePianoGesture:notes indices:indices];[self auditionVelocityNote:notes[hit] force:YES];
+        }else{[self preparePianoGesture:notes indices:std::vector<size_t>{}];[self paintVelocityFrom:p to:p];}
+        return YES;
     }
     int pitch=[self pianoPitchAt:p.y];if(p.x<[self left]){_pianoKeyHeld=YES;int ch=ciapo::edit::noteChannel(self.midi->tracks[self.track]);[self playPianoPitch:pitch channel:ch velocity:90];return YES;}
+    if(self.scissors){_scissorGesture=YES;_strokeNotes=notes;_scissorCuts.clear();_strokeLast=p;[self cutStrokeFrom:p to:p modifiers:mod];return YES;}
     NSInteger hit=[self pianoHit:p];_noteIndex=hit;
     if(hit>=0){
-        if(self.scissors){Tick split=ciapo::edit::pianoTick(self.midi->ppq,[self beatAt:p.x snap:NO],(mod&NSEventModifierFlagOption)?0:self.pianoGrid);[self splitPianoNotesAt:split indices:std::vector<size_t>{(size_t)hit}];return YES;}
         auto it=std::find(indices.begin(),indices.end(),(size_t)hit);if(toggle||add){if(it==indices.end())indices.push_back(hit);else if(toggle)indices.erase(it);std::vector<Note> chosen;for(auto i:indices)chosen.push_back(notes[i]);[self selectPianoNotes:chosen];return YES;}
         if(it==indices.end()){[self selectPianoNote:notes[hit]];indices={(size_t)hit};}else _collapseOnClick=indices.size()>1;
         _sourceNote=notes[hit];_draft=_sourceNote;[self preparePianoGesture:notes indices:indices];NSRect r=[self pianoRect:_sourceNote];CGFloat edge=std::min<CGFloat>(6,NSWidth(r)*.23);
         _pianoResizing=NSWidth(r)>=12&&(p.x>=NSMaxX(r)-edge||p.x<=NSMinX(r)+edge);_resizeStart=_pianoResizing&&p.x<=NSMinX(r)+edge;
         [self playPianoPitch:_sourceNote.pitch channel:_sourceNote.channel velocity:_sourceNote.velocity];return YES;
     }
-    if(self.scissors)return YES;
     if(!self.pencil&&clicks<2){_pianoMarquee=YES;_marqueeEnd=p;_marqueeBase.clear();if(add||toggle){for(auto i:indices)_marqueeBase.push_back(notes[i]);}else [self clearPianoSelection];[self clearRange];return YES;}
     if(!self.editPianoNotes)return YES;[self clearPianoSelection];double grid=(mod&NSEventModifierFlagOption)?0:self.pianoGrid;Tick start=std::min<Tick>(0xffffffe,ciapo::edit::pianoTick(self.midi->ppq,[self beatAt:p.x snap:NO],grid,YES));Tick len=std::max<Tick>(1,llround((self.pianoGrid>0?self.pianoGrid:.25)*self.midi->ppq));
     _draft={SIZE_MAX,SIZE_MAX,start,std::min<Tick>(0xfffffff,start+len),pitch,90,ciapo::edit::noteChannel(self.midi->tracks[self.track])};_sourceNote=_draft;_pianoIndices.clear();_pianoSources={_draft};_pianoDrafts={_draft};_pianoAdding=_pianoGesture=YES;[self clearRange];[self playPianoPitch:pitch channel:_draft.channel velocity:_draft.velocity];[self setNeedsDisplay:YES];return YES;
@@ -193,7 +234,17 @@ static NSSlider* trackSlider(double value,double low,double high,id target,SEL a
 - (BOOL)pianoMouseDraggedAt:(NSPoint)p modifiers:(NSEventModifierFlags)mod{
     if(_pianoKeyHeld){if([self isPiano]&&p.x<[self left]&&p.y>=32&&p.y<[self velocityTop])[self playPianoPitch:[self pianoPitchAt:p.y] channel:_auditionChannel velocity:_auditionVelocity];else [self stopPianoAudition];return YES;}
     if(_pianoMarquee){_marqueeEnd=NSMakePoint(std::clamp<CGFloat>(p.x,[self left],NSWidth(self.bounds)),std::clamp<CGFloat>(p.y,32,[self velocityTop]));auto notes=self.midi->tracks[self.track].notes();auto base=ciapo::edit::findNotes(notes,_marqueeBase);std::set<size_t> chosen(base.begin(),base.end());NSRect area=[self pianoMarqueeRect];for(size_t i=0;i<notes.size();i++)if(notes[i].pitch>=_pianoLo&&notes[i].pitch<=_pianoHi&&NSIntersectsRect(area,[self pianoRect:notes[i]]))chosen.insert(i);std::vector<Note> selected;for(auto i:chosen)selected.push_back(notes[i]);[self selectPianoNotes:selected];return YES;}
-    if(!_pianoGesture||![self isPiano])return NO;if(_velocityGesture){[self updateVelocityDraft:[self velocityAtY:p.y]];return YES;}
+    if(_scissorGesture){[self cutStrokeFrom:_strokeLast to:p modifiers:mod];_strokeLast=p;return YES;}
+    if(_velocityPreviewOnly)return YES;
+    if(!_pianoGesture||![self isPiano])return NO;
+    if(_velocityGesture){
+        // A vertical movement edits the clicked note/selection. A horizontal or
+        // diagonal stroke samples all crossed note-on times, including chords.
+        if(!_velocityBrush&&fabs(p.x-_pianoDown.x)>6){_velocityBrush=YES;_velocityEdits.clear();_strokeLast=_pianoDown;}
+        if(_velocityBrush){[self paintVelocityFrom:_strokeLast to:p];_strokeLast=p;return YES;}
+        if(_velocityHitIndex>=0&&fabs(p.y-_pianoDown.y)>1){int value=std::clamp(_velocityAnchor+[self velocityAtY:p.y]-[self velocityAtY:_pianoDown.y],1,127);[self updateVelocityDraft:value];auto n=_strokeNotes[_velocityHitIndex];n.velocity=value;_lastVelocityNote=n;[self auditionVelocityNote:n force:NO];}
+        return YES;
+    }
     double grid=(mod&NSEventModifierFlagOption)?0:self.pianoGrid;if(fabs(p.x-_pianoDown.x)>2||fabs(p.y-_pianoDown.y)>2)_pianoChanged=YES;if(!_pianoChanged)return YES;
     if(p.x>NSWidth(self.bounds)-9&&self.zoom>1){self.originBeat+=std::max(.03,8/[self scale]);[self clampOrigin];}else if(p.x<[self left]+3&&self.zoom>1){self.originBeat-=std::max(.03,8/[self scale]);[self clampOrigin];}
     if(!_pianoAdding&&!_pianoResizing){if(p.y<36)[self shiftPianoBy:1];else if(p.y>[self velocityTop]-5)[self shiftPianoBy:-1];}
@@ -210,6 +261,17 @@ static NSSlider* trackSlider(double value,double low,double high,id target,SEL a
     [self setNeedsDisplay:YES];return YES;
 }
 - (BOOL)pianoMouseUp{
+    if(_scissorGesture){
+        _scissorGesture=NO;std::vector<size_t> indices;std::vector<Note> fragments;for(auto&cut:_scissorCuts){auto a=_strokeNotes[cut.first],b=a;a.end=cut.second;b.start=cut.second;indices.push_back(cut.first);fragments.push_back(a);fragments.push_back(b);}
+        _scissorCuts.clear();_strokeNotes.clear();if(!indices.empty())[self applyPianoNotes:indices replacing:fragments];[self setNeedsDisplay:YES];return YES;
+    }
+    if(_velocityPreviewOnly){_velocityPreviewOnly=NO;[self releaseVelocityAudition];return YES;}
+    if(_velocityGesture){
+        auto indices=_pianoIndices;auto drafts=_pianoDrafts;BOOL changed=_pianoChanged;Note preview=_lastVelocityNote;BOOL audible=_auditionPitch>=0;
+        _pianoGesture=_velocityGesture=_velocityBrush=NO;_pianoDrafts.clear();_strokeNotes.clear();_velocityEdits.clear();
+        if(changed&&!indices.empty()){[self stopPianoAudition];if([self applyPianoNotes:indices replacing:drafts]&&audible){[self auditionVelocityNote:preview force:YES];[self releaseVelocityAudition];}}
+        else [self releaseVelocityAudition];[self setNeedsDisplay:YES];return YES;
+    }
     if(_pianoKeyHeld){_pianoKeyHeld=NO;[self stopPianoAudition];return YES;}if(_pianoMarquee){_pianoMarquee=NO;[self setNeedsDisplay:YES];return YES;}if(!_pianoGesture)return NO;
     BOOL adding=_pianoAdding,changed=_pianoChanged,collapse=_collapseOnClick;auto indices=_pianoIndices;auto drafts=_pianoDrafts;auto sources=_pianoSources;_pianoGesture=_pianoAdding=_pianoResizing=_velocityGesture=_collapseOnClick=NO;_pianoDrafts.clear();[self stopPianoAudition];
     bool different=drafts.size()!=sources.size();for(size_t i=0;!different&&i<drafts.size();i++)different=!ciapo::edit::sameNote(drafts[i],sources[i]);
@@ -309,8 +371,9 @@ static NSSlider* trackSlider(double value,double low,double high,id target,SEL a
         [NSGraphicsContext saveGraphicsState];NSRectClip(NSMakeRect(l,top,w-l,vtop-top));
         if(self.pianoGrid>0&&sx*self.pianoGrid>=11){double delta=self.pianoGrid;for(double b=ceil(self.originBeat/delta)*delta;b<=self.originBeat+[self span];b+=delta){[[rgb(92,105,117) colorWithAlphaComponent:.15]setFill];NSRectFillUsingOperation(NSMakeRect([self xBeat:b],top,.5,vtop-top),NSCompositingOperationSourceOver);}}
         auto selected=[self selectedPianoIndices];std::set<size_t> sel(selected.begin(),selected.end()),dragged(_pianoIndices.begin(),_pianoIndices.end());
-        auto paintNote=[&](const Note&n,BOOL active){if(n.pitch<_pianoLo||n.pitch>_pianoHi)return;NSRect r=[self pianoRect:n];[(active?rgb(223,192,132):[accent() colorWithAlphaComponent:.30+.70*n.velocity/127.])setFill];[[NSBezierPath bezierPathWithRoundedRect:r xRadius:1.5 yRadius:1.5]fill];if(active){[rgb(105,90,66)setStroke];[[NSBezierPath bezierPathWithRect:NSInsetRect(r,.5,.5)]stroke];if(NSWidth(r)>19){[rgb(122,103,71)setFill];NSRectFill(NSMakeRect(NSMinX(r)+2,NSMinY(r)+1,2,std::max<CGFloat>(1,NSHeight(r)-2)));NSRectFill(NSMakeRect(NSMaxX(r)-4,NSMinY(r)+1,2,std::max<CGFloat>(1,NSHeight(r)-2)));}if(NSWidth(r)>37&&NSHeight(r)>13)[[NSString stringWithFormat:@"%d",n.velocity]drawAtPoint:NSMakePoint(NSMinX(r)+7,NSMinY(r)+1)withAttributes:@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:9 weight:NSFontWeightMedium],NSForegroundColorAttributeName:rgb(55,48,35)}];}};
+        auto paintNote=[&](const Note&n,BOOL active){if(n.pitch<_pianoLo||n.pitch>_pianoHi)return;NSRect r=[self pianoRect:n];[((_auditionPitch==n.pitch&&_auditionChannel==n.channel&&_velocityGesture)?rgb(232,218,176):active?rgb(223,192,132):[accent() colorWithAlphaComponent:.30+.70*n.velocity/127.])setFill];[[NSBezierPath bezierPathWithRoundedRect:r xRadius:1.5 yRadius:1.5]fill];if(active){[rgb(105,90,66)setStroke];[[NSBezierPath bezierPathWithRect:NSInsetRect(r,.5,.5)]stroke];if(NSWidth(r)>19){[rgb(122,103,71)setFill];NSRectFill(NSMakeRect(NSMinX(r)+2,NSMinY(r)+1,2,std::max<CGFloat>(1,NSHeight(r)-2)));NSRectFill(NSMakeRect(NSMaxX(r)-4,NSMinY(r)+1,2,std::max<CGFloat>(1,NSHeight(r)-2)));}if(NSWidth(r)>37&&NSHeight(r)>13)[[NSString stringWithFormat:@"%d",n.velocity]drawAtPoint:NSMakePoint(NSMinX(r)+7,NSMinY(r)+1)withAttributes:@{NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:9 weight:NSFontWeightMedium],NSForegroundColorAttributeName:rgb(55,48,35)}];}};
         for(size_t j=0;j<notes.size();j++)if(!(_pianoGesture&&dragged.count(j)))paintNote(notes[j],sel.count(j));if(_pianoGesture)for(auto&n:_pianoDrafts)paintNote(n,YES);
+        if(_scissorGesture){[rgb(221,159,137)setFill];for(auto&cut:_scissorCuts){auto&n=_strokeNotes[cut.first];NSRect r=[self pianoRect:n];CGFloat x=[self xBeat:(double)cut.second/m.ppq];NSRectFill(NSMakeRect(x-1,NSMinY(r),2,NSHeight(r)));}}
         if(_pianoMarquee){NSRect r=[self pianoMarqueeRect];[[rgb(211,194,158)colorWithAlphaComponent:.13]setFill];NSRectFillUsingOperation(r,NSCompositingOperationSourceOver);[rgb(211,194,158)setStroke];[[NSBezierPath bezierPathWithRect:r]stroke];}
         [NSGraphicsContext restoreGraphicsState];
         // Velocity lane: individual note-on values, independent of track fader.
@@ -320,7 +383,7 @@ static NSSlider* trackSlider(double value,double low,double high,id target,SEL a
         [NSGraphicsContext saveGraphicsState];NSRectClip(NSMakeRect(l,vtop+19,w-l,h-vtop-19));
         auto stem=[&](const Note&n,BOOL active){CGFloat x=[self xBeat:(double)n.start/self.midi->ppq],y=[self velocityY:n.velocity],bottom=h-8;if(x<l||x>w)return;[(active?rgb(223,192,132):[accent() colorWithAlphaComponent:.55])setFill];NSRectFillUsingOperation(NSMakeRect(x-1,y,active?2.5:1.4,std::max<CGFloat>(1,bottom-y)),NSCompositingOperationSourceOver);[[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x-(active?3:2),y-(active?3:2),active?6:4,active?6:4)]fill];};
         for(size_t j=0;j<notes.size();j++)if(!sel.count(j)&&!(_pianoGesture&&dragged.count(j)))stem(notes[j],NO);for(auto j:selected)if(!(_pianoGesture&&dragged.count(j)))stem(notes[j],YES);if(_pianoGesture)for(auto&n:_pianoDrafts)stem(n,YES);[NSGraphicsContext restoreGraphicsState];
-        NSString*summary=@"Velocity · 1–127 · trascina i punti";std::vector<Note> selectedValues;if(_pianoGesture)selectedValues=_pianoDrafts;else for(auto j:selected)selectedValues.push_back(notes[j]);if(!selectedValues.empty()){int lo=127,hi=1;for(auto&n:selectedValues){lo=std::min(lo,n.velocity);hi=std::max(hi,n.velocity);}summary=lo==hi?[NSString stringWithFormat:@"%lu note · velocity %d",(unsigned long)selectedValues.size(),lo]:[NSString stringWithFormat:@"%lu note · velocity %d–%d",(unsigned long)selectedValues.size(),lo,hi];}
+        NSString*summary=@"Velocity · clic ascolta · trascina per disegnare";std::vector<Note> selectedValues;if(_pianoGesture)selectedValues=_pianoDrafts;else for(auto j:selected)selectedValues.push_back(notes[j]);if(!selectedValues.empty()){int lo=127,hi=1;for(auto&n:selectedValues){lo=std::min(lo,n.velocity);hi=std::max(hi,n.velocity);}summary=lo==hi?[NSString stringWithFormat:@"%lu note · velocity %d",(unsigned long)selectedValues.size(),lo]:[NSString stringWithFormat:@"%lu note · velocity %d–%d",(unsigned long)selectedValues.size(),lo,hi];}
         [summary drawAtPoint:NSMakePoint(l+8,vtop+4) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:10 weight:NSFontWeightMedium],NSForegroundColorAttributeName:ink()}];
     }
     // Time grid remains subordinate to the waveform and notes.

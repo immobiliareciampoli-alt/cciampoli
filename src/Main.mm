@@ -249,7 +249,7 @@ struct BounceEvent { int64_t frame; size_t track; Event event; };
 @implementation Studio
 - (void)applicationDidFinishLaunching:(NSNotification*)n{
     (void)n;lastSelectedTrack=-1;self.pianoGridStep=.25;scoreTrack=-1;scoreSnap=2;chartDensity=2;scoreReadable=YES;notationDirty=YES;chartDirty=YES;self.clips=[NSMutableDictionary dictionary];self.undoChords=[NSMutableArray array];self.undoMedia=[NSMutableArray array];self.undoLyrics=[NSMutableArray array];self.trackIcons=[NSMutableDictionary dictionary];self.chordEdits=[NSMutableDictionary dictionary];self.lyrics=[NSMutableDictionary dictionary];self.engine=[AVAudioEngine new];self.strips=[NSMutableDictionary dictionary];self.pluginWindows=[NSMutableDictionary dictionary];self.factories=[NSMutableDictionary dictionary];self.values=[NSMutableDictionary dictionary];self.instruments=[NSMutableArray array];self.effects=[NSMutableArray array];self.instrumentNames=[NSMutableArray array];self.effectNames=[NSMutableArray array];
-    self.window=[[NSWindow alloc]initWithContentRect:NSMakeRect(100,100,1370,810) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];self.window.releasedWhenClosed=NO;self.window.title=@"Ciapò Studio 0.9.7";self.window.minSize=NSMakeSize(1250,680);self.window.delegate=self;self.window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
+    self.window=[[NSWindow alloc]initWithContentRect:NSMakeRect(100,100,1370,810) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];self.window.releasedWhenClosed=NO;self.window.title=@"Ciapò Studio 0.9.8";self.window.minSize=NSMakeSize(1250,680);self.window.delegate=self;self.window.appearance=[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua];
     NSView *root=self.window.contentView;root.wantsLayer=YES;root.layer.backgroundColor=rgb(19,23,29).CGColor;CGFloat W=root.bounds.size.width,H=root.bounds.size.height;
     NSView *bar=box(NSMakeRect(15,H-119,W-30,104),panel());bar.autoresizingMask=NSViewWidthSizable|NSViewMinYMargin;[root addSubview:bar];
     [bar addSubview:label(@"Ciapò Studio",NSMakeRect(14,66,235,27),23,ink(),NSFontWeightSemibold)];self.fileName=label(@"Nessun brano",NSMakeRect(16,44,240,20),12,dim());[bar addSubview:self.fileName];
@@ -712,6 +712,27 @@ struct BounceEvent { int64_t frame; size_t track; Event event; };
     if(![cv applyPianoNotes:selected replacing:dyn])return 53;for(auto ix:([cv selectedPianoIndices]))if(working.tracks[i].notes()[ix].velocity!=57)return 54;
     [self undoEdit:nil];[self undoEdit:nil];if(working.tracks[i].notes().size()!=old.size())return 55;
     fprintf(stdout,"Piano: disjoint command-click selection and atomic velocity edit/undo passed.\n");
+    // Velocity heads audition the actual note and never change data merely on click.
+    if(![cv applyPianoNotes:std::vector<size_t>{} replacing:(std::vector<Note>{first,other})])return 66;
+    [cv clearPianoSelection];[auditions removeAllObjects];NSPoint head=NSMakePoint([cv xBeat:(double)first.start/working.ppq],[cv velocityY:first.velocity]);
+    if(![cv pianoMouseDownAt:head clicks:1 modifiers:0]||auditions.count!=1||[auditions[0][1] intValue]!=first.pitch||[auditions[0][2] intValue]!=first.channel||[auditions[0][3] intValue]!=first.velocity||![auditions[0][4] boolValue])return 67;
+    if(![cv pianoMouseUp])return 68;[cv cancelPianoInteraction];if(auditions.count!=2||[auditions[1][4] boolValue])return 69;
+    auto stable=working.tracks[i].notes();if(stable.size()!=old.size()+2||stable[stable.size()-2].velocity!=first.velocity)return 70;
+    // One fast diagonal drag must paint both notes, not just its end points.
+    NSPoint va=NSMakePoint([cv xBeat:(double)first.start/working.ppq],[cv velocityY:32]),vb=NSMakePoint([cv xBeat:(double)other.start/working.ppq],[cv velocityY:112]);
+    if(![cv pianoMouseDownAt:va clicks:1 modifiers:0]||![cv pianoMouseDraggedAt:vb modifiers:0]||![cv pianoMouseUp])return 71;
+    [cv cancelPianoInteraction];auto painted=working.tracks[i].notes();if(painted.size()!=stable.size()||abs(painted[painted.size()-2].velocity-32)>1||abs(painted.back().velocity-112)>1)return 72;
+    for(size_t j=0;j<old.size();j++)if(!ciapo::edit::sameNote(painted[j],stable[j]))return 73;
+    [self undoEdit:nil];if(working.tracks[i].notes().back().velocity!=other.velocity)return 74;
+    // A continuous scissors gesture crosses both notes; crossing again must not
+    // slice the same source twice. The single undo restores both notes.
+    cv.scissors=YES;NSRect sa=[cv pianoRect:first],sb=[cv pianoRect:other];
+    NSPoint pa=NSMakePoint(NSMidX(sa),NSMidY(sa)),pb=NSMakePoint(NSMidX(sb),NSMidY(sb));
+    if(![cv pianoMouseDownAt:pa clicks:1 modifiers:NSEventModifierFlagOption]||![cv pianoMouseDraggedAt:pb modifiers:NSEventModifierFlagOption]||![cv pianoMouseDraggedAt:pa modifiers:NSEventModifierFlagOption]||![cv pianoMouseUp])return 75;
+    cv.scissors=NO;auto fragments=working.tracks[i].notes();if(fragments.size()!=stable.size()+2)return 76;
+    for(size_t j=0;j<old.size();j++)if(!ciapo::edit::sameNote(fragments[j],stable[j]))return 77;
+    [self undoEdit:nil];if(working.tracks[i].notes().size()!=stable.size())return 78;[self undoEdit:nil];if(working.tracks[i].notes().size()!=old.size())return 79;
+    fprintf(stdout,"Piano: real note audition from velocity head, interpolated curve, multi-note scissors stroke and undo passed.\n");
     cv.auditionNote=realAudition;fprintf(stdout,"Piano UI: keyboard note-on/off, double-click insertion, free drag in time and pitch, delete and undo passed.\n");
 [self rememberEdit];working=ciapo::edit::transpose(working,1,i);[self undoEdit:nil];if([self selectedTrack]!=i||self.canvas!=self.editorCanvas||working.tracks[i].notes()[0].pitch!=old[0].pitch)return 9;
     working=ciapo::edit::transpose(working,2,i);

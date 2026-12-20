@@ -23,6 +23,16 @@ int main(){
     assert(fabs(edit::quantizeBeat(.30,.25,.6)-.30)<.001);assert(fabs(edit::quantizeBeat(.34,1./3.,.5)-1./3.)<.001);
     auto copy=group.notes();auto n=copy.front();n.start+=1000;n.end+=1000;edit::replaceNotes(group,{}, {n});assert(group.notes().size()==5);edit::replaceNotes(group,{0,2},{});assert(group.notes().size()==3);
     bool pedal=false;for(auto&e:group.events)if(e.status==0xb0&&e.bytes==Bytes{64,127})pedal=true;assert(pedal);
+    double x=0,y=0;
+    assert(edit::strokeRectX(0,0,100,100,20,20,40,40,x)&&fabs(x-30)<.001);
+    assert(edit::strokeRectX(30,0,30,100,20,20,40,40,x)&&fabs(x-30)<.001);
+    assert(!edit::strokeRectX(1,0,1,100,20,20,40,40,x));
+    assert(edit::strokeYAtX(25,0,10,100,110,0,y)&&fabs(y-35)<.001);
+    assert(edit::strokeYAtX(75,100,110,0,10,0,y)&&fabs(y-85)<.001);
+    assert(!edit::strokeYAtX(130,100,110,0,10,3,y));
+    Note shortNote{0,0,120,240,60,90,0};
+    assert(edit::strokeCutTick(shortNote,480,.375,.25)==180);
+    assert(edit::strokeCutTick(shortNote,480,.25,.25)==-1);
     std::cout<<"Piano core: free/grid insertion, move, pitch, resize, delete, routing, controllers and MIDI roundtrip passed.\n";
 }
 

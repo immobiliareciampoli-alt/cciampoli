@@ -34,6 +34,23 @@ inline Tick pianoTick(int ppq,double beat,double grid,bool floorCell=false){
     if(grid>0&&std::isfinite(grid)){double cell=beat/grid;beat=(floorCell?floor(cell+1e-8):round(cell))*grid;}
     return std::clamp<Tick>(llround(std::min(beat,0xfffffff/(double)ppq)*ppq),0,0xfffffff);
 }
+// Intersect the actual path between two pointer events with a note rectangle.
+inline bool strokeRectX(double ax,double ay,double bx,double by,double left,double top,double right,double bottom,double&x){
+    if(right<left||bottom<top)return false;double lo=0,hi=1;
+    auto clip=[&](double a,double d,double mn,double mx){if(fabs(d)<1e-9)return a>=mn&&a<=mx;double u=(mn-a)/d,v=(mx-a)/d;if(u>v)std::swap(u,v);lo=std::max(lo,u);hi=std::min(hi,v);return lo<=hi;};
+    if(!clip(ax,bx-ax,left,right)||!clip(ay,by-ay,top,bottom))return false;
+    x=ax+(bx-ax)*(lo+hi)*.5;return true;
+}
+// Sample a drawn velocity curve at every crossed note-on, even when the mouse
+// moves across many notes between pointer events. Near-vertical strokes work too.
+inline bool strokeYAtX(double x,double ax,double ay,double bx,double by,double tolerance,double&y){
+    if(x<std::min(ax,bx)-tolerance||x>std::max(ax,bx)+tolerance)return false;
+    double dx=bx-ax;if(fabs(dx)<1e-9){y=by;return true;}double t=std::clamp((x-ax)/dx,0.,1.);y=ay+t*(by-ay);return true;
+}
+inline Tick strokeCutTick(const Note&n,int ppq,double beat,double grid){
+    if(n.end-n.start<2)return -1;Tick snapped=pianoTick(ppq,beat,grid);if(snapped>n.start&&snapped<n.end)return snapped;
+    Tick raw=pianoTick(ppq,beat,0);return raw>n.start&&raw<n.end?raw:-1;
+}
 inline bool sameNote(const Note&a,const Note&b){return a.start==b.start&&a.end==b.end&&a.pitch==b.pitch&&a.velocity==b.velocity&&a.channel==b.channel;}
 // Atomic editing of an arbitrary set of notes, without deleting notes,
 // controllers, program changes or pedal data outside the selected set.

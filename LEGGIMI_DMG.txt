@@ -1,4 +1,4 @@
-CIAPÒ STUDIO / 0.9.7
+CIAPÒ STUDIO / 0.9.8
 Ambiente di composizione MIDI nativo per macOS · Prototipo sperimentale
 
 INSTALLAZIONE
@@ -254,3 +254,14 @@ NOVITÀ 0.9.7 — PIANO ROLL & ESPORTAZIONE
   renderizzato offline senza metronomo e senza riproduzione, coda FX 2 s.
   La velocità dipende dagli strumenti/effetti AU. Se un plugin rifiuta il
   render offline, l'esportazione viene interrotta senza sostituire il file.
+
+NOVITÀ 0.9.8 — GESTI MIDI
+• Clic su un pallino di velocity: ascolti la nota reale con la sua dinamica.
+  Trascina verticalmente per regolare quella nota o la selezione.
+• Disegna la curva di velocity lungo la corsia: trascina in orizzontale o
+  diagonale, anche partendo dallo sfondo; tutti i note-on attraversati
+  assumono il valore del tratto (anche le note simultanee).
+• Forbici: tieni premuto e attraversa le note; una divisione per nota per
+  ogni gesto, anteprima in salmone, rilascio del mouse per confermare.
+  Rispetta la griglia quando cade dentro la nota; ⌥ per il taglio libero.
+• Un solo Cmd-Z annulla ciascun tratto di pennello o forbici.
