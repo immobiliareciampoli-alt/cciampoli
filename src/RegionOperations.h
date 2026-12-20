@@ -1,13 +1,13 @@
 - (void)updateRangeLabel{
-    if(!self.rangeLabel)return;if([self.canvas hasRange]){double a=std::min(self.canvas.selectionStart,self.canvas.selectionEnd),b=std::max(self.canvas.selectionStart,self.canvas.selectionEnd);self.rangeLabel.stringValue=[NSString stringWithFormat:@"Beat %.2f – %.2f  ·  %.2f quarti",a+1,b+1,b-a];}else self.rangeLabel.stringValue=[self.canvas isPiano]?@"Doppio clic: nota · ⌥: libera":@"Trascina audio · ⇧ trascina: seleziona";if(self.editorRangeLabel)self.editorRangeLabel.stringValue=self.rangeLabel.stringValue;
+    if(!self.rangeLabel)return;if([self.canvas hasRange]){double a=std::min(self.canvas.selectionStart,self.canvas.selectionEnd),b=std::max(self.canvas.selectionStart,self.canvas.selectionEnd);self.rangeLabel.stringValue=[NSString stringWithFormat:@"Beat %.2f – %.2f  ·  %.2f quarti",a+1,b+1,b-a];}else self.rangeLabel.stringValue=[self.canvas isPiano]?@"Clic: nota · ⌘ clic: più note · trascina: riquadro":@"Trascina audio · ⇧ trascina: seleziona";if(self.editorRangeLabel)self.editorRangeLabel.stringValue=self.rangeLabel.stringValue;
 }
 - (void)selectRegionTool:(NSSegmentedControl*)sender{[self.canvas cancelPianoInteraction];self.canvas.pencil=sender.selectedSegment==1&&[self.canvas isPiano];self.canvas.scissors=sender.selectedSegment==2;[self message:self.canvas.scissors?@"Forbici attive · clic su una regione per dividerla":self.canvas.pencil?@"Matita · clic per inserire una nota, trascina per definirne la durata":[self.canvas isPiano]?@"Doppio clic su uno spazio vuoto per creare una nota; trascina la nota o il suo bordo · ⌥ libero · Shift seleziona intervallo":@"Trascina un audio per spostarlo · Shift+trascina per selezionare un intervallo"];}
 - (void)zoomIn:(id)sender{(void)sender;[self.canvas zoomBy:1.55 anchor:cursor];}
 - (void)zoomOut:(id)sender{(void)sender;[self.canvas zoomBy:1/1.55 anchor:cursor];}
-- (void)zoomFit:(id)sender{(void)sender;[self.canvas fitTimeline];}
+- (void)zoomFit:(id)sender{(void)sender;if([self.canvas isPiano])[self.canvas fitPianoSelection];else [self.canvas fitTimeline];}
 - (void)zoomRowUp:(id)sender{(void)sender;[self.canvas resizeSelected:40];}
 - (void)zoomRowDown:(id)sender{(void)sender;[self.canvas resizeSelected:-40];}
-- (void)clearRegionSelection:(id)sender{(void)sender;[self.canvas clearRange];}
+- (void)clearRegionSelection:(id)sender{(void)sender;[self.canvas clearPianoSelection];[self.canvas clearRange];}
 - (BOOL)regionBounds:(double*)a end:(double*)b index:(NSInteger*)idx {
     if(!loaded||busy||viewMode>=2){[self message:@"Passa ad Arrangia o Piano roll per modificare una regione"];return NO;}
     NSInteger i=[self selectedTrack];if(i<0){[self message:@"Seleziona una traccia"];return NO;}if(![self.canvas hasRange]||self.canvas.selectionTrack!=i){[self message:@"Trascina sulla traccia per evidenziare un intervallo"];return NO;}
@@ -34,14 +34,14 @@
         else{auto buf=ciapo::region::copyMidi(working.tracks[i],llround(a*working.ppq),llround(b*working.ppq));if(buf.notes.empty()){[self message:@"La selezione non contiene note MIDI"];return NO;}midiClipboard=std::move(buf);clipboardKind=1;clipboardTrack=i;}return YES;
     }catch(const std::exception&e){[self message:ns(e.what())];return NO;}
 }
-- (void)copyRegion:(id)sender{(void)sender;double a,b;NSInteger i;if([self regionBounds:&a end:&b index:&i]&&[self storeRegionFrom:a to:b index:i])[self message:@"Intervallo copiato · posiziona il cursore e usa Incolla"];}
+- (void)copyRegion:(id)sender{(void)sender;if([self.canvas isPiano]){[self copyPianoSelection];return;}double a,b;NSInteger i;if([self regionBounds:&a end:&b index:&i]&&[self storeRegionFrom:a to:b index:i])[self message:@"Intervallo copiato · posiziona il cursore e usa Incolla"];}
 - (void)deleteRangeFrom:(double)a to:(double)b index:(NSInteger)i {
     [self pause];try{AudioClip*c=self.clips[@(i)];if(c){TempoClock clock(working);auto r=ciapo::region::eraseAudio(c->regions,clock.seconds(a),clock.seconds(b),c.file.processingFormat.sampleRate);ciapo::region::validate(r,c.file.length,c.file.processingFormat.sampleRate);[self rememberEdit];c->regions=std::move(r);}
         else{auto t=ciapo::region::eraseMidi(working.tracks[i],llround(a*working.ppq),llround(b*working.ppq));[self rememberEdit];working.tracks[i]=std::move(t);}
         [self.canvas clearRange];[self finishRegionChange:@"Intervallo rimosso · il resto della traccia rimane nella posizione originale · ⌘Z annulla"];
     }catch(const std::exception&e){[self message:ns(e.what())];}
 }
-- (void)cutRegion:(id)sender{(void)sender;double a,b;NSInteger i;if([self regionBounds:&a end:&b index:&i]&&[self storeRegionFrom:a to:b index:i])[self deleteRangeFrom:a to:b index:i];}
+- (void)cutRegion:(id)sender{(void)sender;if([self.canvas isPiano]){if([self copyPianoSelection])[self.canvas deleteSelectedPianoNote];return;}double a,b;NSInteger i;if([self regionBounds:&a end:&b index:&i]&&[self storeRegionFrom:a to:b index:i])[self deleteRangeFrom:a to:b index:i];}
 - (void)deleteRegion:(id)sender{(void)sender;if([self.canvas hasSelectedPianoNote]){[self.canvas deleteSelectedPianoNote];return;}double a,b;NSInteger i;if([self regionBounds:&a end:&b index:&i])[self deleteRangeFrom:a to:b index:i];}
 - (BOOL)confirmOverwrite:(BOOL)overlap {
     if(!overlap)return YES;NSAlert*a=[NSAlert new];a.messageText=@"Sostituire il contenuto nella destinazione?";a.informativeText=@"L'incolla sostituisce le note o l'audio nell'intervallo occupato. Non sposta il resto della traccia. Puoi annullare con ⌘Z.";[a addButtonWithTitle:@"Sostituisci"];[a addButtonWithTitle:@"Annulla"];return [a runModal]==NSAlertFirstButtonReturn;
@@ -53,8 +53,8 @@
         self.canvas.selectionTrack=i;self.canvas.selectionStart=at;self.canvas.selectionEnd=end;[self finishRegionChange:@"Regione incollata · ⌘Z annulla"];
     }catch(const std::exception&e){[self message:ns(e.what())];}
 }
-- (void)pasteRegion:(id)sender{(void)sender;[self pasteAt:cursor index:[self selectedTrack]];}
-- (void)duplicateRegion:(id)sender{(void)sender;double a,b;NSInteger i;if([self regionBounds:&a end:&b index:&i]&&[self storeRegionFrom:a to:b index:i])[self pasteAt:b index:i];}
+- (void)pasteRegion:(id)sender{(void)sender;if([self.canvas isPiano]){[self pastePianoAt:llround(cursor*working.ppq)];return;}[self pasteAt:cursor index:[self selectedTrack]];}
+- (void)duplicateRegion:(id)sender{(void)sender;if([self.canvas isPiano]){[self duplicatePianoSelection:nil];return;}double a,b;NSInteger i;if([self regionBounds:&a end:&b index:&i]&&[self storeRegionFrom:a to:b index:i])[self pasteAt:b index:i];}
 - (void)trimRegion:(id)sender{
     (void)sender;double a,b;NSInteger i;if(![self regionBounds:&a end:&b index:&i])return;NSAlert*w=[NSAlert new];w.messageText=@"Mantieni soltanto la selezione?";w.informativeText=@"Rimuove le note o le regioni audio esterne all'intervallo selezionato, senza riposizionare la selezione. Puoi annullare.";[w addButtonWithTitle:@"Ritaglia"];[w addButtonWithTitle:@"Annulla"];if([w runModal]!=NSAlertFirstButtonReturn)return;
     [self pause];try{AudioClip*c=self.clips[@(i)];if(c){TempoClock clock(working);double x=clock.seconds(a),z=clock.seconds(b);auto r=ciapo::region::copyAudio(c->regions,x,z,c.file.processingFormat.sampleRate);for(auto&v:r)v.at+=x;ciapo::region::validate(r,c.file.length,c.file.processingFormat.sampleRate);[self rememberEdit];c->regions=std::move(r);}else{auto t=working.tracks[i];Tick x=llround(a*working.ppq),z=llround(b*working.ppq);if(x>0)t=ciapo::region::eraseMidi(std::move(t),0,x);Tick end=ciapo::region::trackEnd(t);if(end>z)t=ciapo::region::eraseMidi(std::move(t),z,end);[self rememberEdit];working.tracks[i]=std::move(t);}[self finishRegionChange:@"Ritaglio effettuato · ⌘Z annulla"];}catch(const std::exception&e){[self message:ns(e.what())];}
@@ -93,3 +93,4 @@
     if(regions){BOOL has=[self.canvas hasRange]&&self.canvas.selectionTrack==i;[m addItem:[NSMenuItem separatorItem]];add(@"Dividi allo split / selezione",@selector(splitRegion:),enabled);add(@"Taglia",@selector(cutRegion:),enabled&&has);add(@"Copia",@selector(copyRegion:),enabled&&has);add(@"Incolla al cursore",@selector(pasteRegion:),enabled&&clipboardKind);add(@"Duplica dopo la selezione",@selector(duplicateRegion:),enabled&&has);add(@"Sposta…",@selector(moveRegion:),enabled&&has);add(@"Ritaglia: mantieni selezione",@selector(trimRegion:),enabled&&has);add(@"Elimina selezione",@selector(deleteRegion:),enabled&&has);add(@"Deseleziona",@selector(clearRegionSelection:),has);}
     [m addItem:[NSMenuItem separatorItem]];add(@"Rimuovi traccia…",isAudio?@selector(removeAudio:):@selector(removeMidiTrack:),enabled);return m;
 }
+

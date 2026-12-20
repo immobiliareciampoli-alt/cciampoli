@@ -90,14 +90,90 @@
     AudioClip*c=[[AudioClip alloc]initWithManagedURL:u name:[NSString stringWithFormat:@"Voce %lu",(unsigned long)self.clips.count+1] start:recordOffset error:&e];
     if(!c||![self addAudioClip:c]){[[NSFileManager defaultManager]removeItemAtURL:u error:NULL];[self syncInspector];[self message:e.localizedDescription?:@"Registrazione vuota o troppo grande"];return;}[self message:stereoOK?@"Registrazione stereo aggiunta · usa Posizione audio per la latenza":@"Registrazione aggiunta · conversione stereo non riuscita, originale salvato"];
 }
+// A single export entry point: compressed audio, PCM and existing MIDI choices.
 - (void)exportMix:(id)sender {
-    (void)sender;if(!loaded||!sequenceValid||busy)return;[self pause];double duration=TempoClock(working).seconds((double)working.end()/working.ppq);if(duration<=0||duration>7200){[self message:@"La durata del progetto non è esportabile"];return;}
-    NSSavePanel*p=[NSSavePanel savePanel];p.allowedContentTypes=@[[UTType typeWithFilenameExtension:@"wav"]?:UTTypeAudio];p.nameFieldStringValue=[NSString stringWithFormat:@"%@ - Mix.wav",self.sourceURL.lastPathComponent.stringByDeletingPathExtension?:@"Ciapò"];p.message=@"Esporta il master in WAV PCM 24 bit in tempo reale, con due secondi di coda effetti";if([p runModal]!=NSModalResponseOK)return;
-    NSError*e=nil;if(!self.engine.isRunning&&![self.engine startAndReturnError:&e]){[self message:e.localizedDescription];return;}AVAudioFormat*fmt=[self.engine.mainMixerNode outputFormatForBus:0];if(fmt.sampleRate<=0||fmt.channelCount==0){[self message:@"Uscita audio non disponibile"];return;}
-    NSURL*temp=[p.URL.URLByDeletingLastPathComponent URLByAppendingPathComponent:[NSString stringWithFormat:@".ciapo-%@.wav",NSUUID.UUID.UUIDString]];MixCapture*cap=[[MixCapture alloc]initWithURL:temp format:fmt duration:duration+2 error:&e];if(!cap){[self message:e.localizedDescription?:@"Impossibile creare WAV"];return;}
-    self.capture=cap;self.bounceDestination=p.URL;bounceOldCursor=cursor;cursor=0;cap->written=0;cap->failed=false;
-    @try{[self.engine.mainMixerNode installTapOnBus:0 bufferSize:4096 format:fmt block:^(AVAudioPCMBuffer*b,AVAudioTime*t){(void)t;if(cap->armed.load()) [cap consume:b];}];bounceTap=YES;}@catch(NSException*x){self.capture=nil;[[NSFileManager defaultManager]removeItemAtURL:temp error:NULL];[self message:x.reason];return;}
-    [self startPlayback];if(!transportRunning){[self finishBounce:NO];return;}cap->armed=true;busy=YES;[self syncInspector];[self message:@"Esportazione WAV in tempo reale · Stop per annullare"];
+    (void)sender;if(!loaded||busy)return;[self pause];
+    NSAlert*a=[NSAlert new];a.messageText=@"Esporta brano";a.informativeText=@"Audio stereo: render offline, senza riproduzione né metronomo. Include il mix e 2 secondi di coda effetti. MIDI: esporta le note e i dati MIDI senza audio.";
+    NSPopUpButton*types=[[NSPopUpButton alloc]initWithFrame:NSMakeRect(0,0,350,28) pullsDown:NO];
+    [types addItemsWithTitles:@[@"WAV · PCM 24 bit",@"WAV · PCM 16 bit",@"AIFF · PCM 24 bit",@"M4A · AAC 256 kbps",@"MIDI · tutte le tracce",@"MIDI · traccia selezionata"]];a.accessoryView=types;[a addButtonWithTitle:@"Continua…"];[a addButtonWithTitle:@"Annulla"];if([a runModal]!=NSAlertFirstButtonReturn)return;
+    NSInteger choice=types.indexOfSelectedItem;if(choice>=4){[self exportMidi:choice==5];return;}
+    if(!sequenceValid){[self message:@"Motore audio non pronto"];return;}
+    NSString*ext=choice==2?@"aiff":choice==3?@"m4a":@"wav";
+    NSSavePanel*p=[NSSavePanel savePanel];p.allowedContentTypes=@[[UTType typeWithFilenameExtension:ext]?:UTTypeAudio];p.nameFieldStringValue=[NSString stringWithFormat:@"%@ - Mix.%@",self.sourceURL.lastPathComponent.stringByDeletingPathExtension?:@"Ciapò",ext];if([p runModal]!=NSModalResponseOK)return;
+    if(![self beginOfflineBounce:p.URL format:choice])return;
+    NSPanel*panel=[[NSPanel alloc]initWithContentRect:NSMakeRect(0,0,380,120) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];panel.title=@"Esporta brano";panel.releasedWhenClosed=NO;self.bouncePanel=panel;
+    NSView*v=panel.contentView;[v addSubview:label(@"Rendering offline del master…",NSMakeRect(22,82,335,23),14,NSColor.labelColor,NSFontWeightMedium)];
+    self.bounceProgress=[[NSProgressIndicator alloc]initWithFrame:NSMakeRect(22,51,336,18)];self.bounceProgress.indeterminate=NO;self.bounceProgress.minValue=0;self.bounceProgress.maxValue=100;[v addSubview:self.bounceProgress];[v addSubview:btn(@"Annulla",NSMakeRect(258,12,100,29),self,@selector(stop:))];
+    [self.window beginSheet:panel completionHandler:nil];self.offlineBounce.pump=[NSTimer scheduledTimerWithTimeInterval:.01 target:self selector:@selector(pumpOfflineBounce:) userInfo:nil repeats:YES];
+}
+- (BOOL)beginOfflineBounce:(NSURL*)destination format:(NSInteger)choice{
+    if(busy||!loaded||!sequenceValid)return NO;double seconds=TempoClock(working).seconds((double)working.end()/working.ppq);
+    if(seconds<=0||seconds>7200){[self message:@"Durata del progetto non esportabile"];return NO;}
+    [self pause];[self removeMixerTaps];[self.engine stop];bounceOldCursor=cursor;busy=YES;[self syncInspector];
+    OfflineBounce*b=[OfflineBounce new];self.offlineBounce=b;b.destination=destination;
+    b.formatName=choice==2?@"AIFF":choice==3?@"M4A":@"WAV";
+    b.url=[destination.URLByDeletingLastPathComponent URLByAppendingPathComponent:[NSString stringWithFormat:@".ciapo-%@.%@",NSUUID.UUID.UUIDString,destination.pathExtension]];
+    NSError*e=nil;
+    @try{
+        double rate=[self.engine.mainMixerNode outputFormatForBus:0].sampleRate;if(rate<=0)rate=44100;
+        AVAudioFormat*fmt=[[AVAudioFormat alloc]initStandardFormatWithSampleRate:rate channels:2];
+        if(![self.engine enableManualRenderingMode:AVAudioEngineManualRenderingModeOffline format:fmt maximumFrameCount:4096 error:&e]){[self finishOfflineBounce:NO reason:e.localizedDescription?:@"Il motore non supporta il render offline"];return NO;}
+        fmt=self.engine.manualRenderingFormat;b->limit=llround((seconds+2)*fmt.sampleRate);
+        NSDictionary*settings=choice==3?@{AVFormatIDKey:@(kAudioFormatMPEG4AAC),AVSampleRateKey:@(fmt.sampleRate),AVNumberOfChannelsKey:@2,AVEncoderBitRateKey:@256000}:@{AVFormatIDKey:@(kAudioFormatLinearPCM),AVSampleRateKey:@(fmt.sampleRate),AVNumberOfChannelsKey:@2,AVLinearPCMBitDepthKey:@(choice==1?16:24),AVLinearPCMIsFloatKey:@NO,AVLinearPCMIsBigEndianKey:@(choice==2),AVLinearPCMIsNonInterleaved:@NO};
+        b.file=[[AVAudioFile alloc]initForWriting:b.url settings:settings commonFormat:AVAudioPCMFormatFloat32 interleaved:NO error:&e];
+        b.buffer=[[AVAudioPCMBuffer alloc]initWithPCMFormat:fmt frameCapacity:4096];
+        if(!b.file||!b.buffer){[self finishOfflineBounce:NO reason:e.localizedDescription?:@"Formato di esportazione non disponibile"];return NO;}
+        [self.engine reset];if(![self.engine startAndReturnError:&e]){[self finishOfflineBounce:NO reason:e.localizedDescription?:@"Impossibile avviare il render offline"];return NO;}
+        [self applyAllEffects];[self applyMix];self.master.enabled=NO;
+        TempoClock clock(working);BOOL anySolo=NO;for(size_t i:visibleTracks)if(self.strips[@(i)].solo)anySolo=YES;
+        for(size_t i:visibleTracks){ChannelStrip*strip=self.strips[@(i)];if(!stripAudible(working.tracks[i].muted,strip.solo,anySolo))continue;
+            AudioClip*c=self.clips[@(i)];if(c){if(![self.engine.attachedNodes containsObject:c.player]){[self finishOfflineBounce:NO reason:@"Traccia audio non collegata"];return NO;}if([c scheduleFrom:0 engineRate:fmt.sampleRate])[c.player play];continue;}
+            if(!strip.instrument||!working.tracks[i].musical())continue;
+            for(auto event:working.tracks[i].events)if(event.channel()||event.status==0xf0||event.status==0xf7){
+                if(event.channel()&&working.tracks[i].route>=0)event.status=(event.status&0xf0)|(working.tracks[i].route&15);
+                b->events.push_back({std::max<int64_t>(0,llround(clock.seconds((double)event.tick/working.ppq)*fmt.sampleRate)),i,std::move(event)});
+            }
+        }
+        std::stable_sort(b->events.begin(),b->events.end(),[](const BounceEvent&a,const BounceEvent&z){return a.frame<z.frame;});
+    }@catch(NSException*x){[self finishOfflineBounce:NO reason:x.reason];return NO;}
+    [self message:@"Esportazione offline · 0%"];return YES;
+}
+- (BOOL)sendOfflineEvent:(const BounceEvent&)item{
+    AVAudioUnit*u=self.strips[@(item.track)].instrument;const Event&e=item.event;if(!u)return NO;
+    UInt8 a=e.bytes.empty()?0:e.bytes[0],z=e.bytes.size()>1?e.bytes[1]:0;
+    if(e.channel()){
+        if([u isKindOfClass:[AVAudioUnitMIDIInstrument class]]){[(AVAudioUnitMIDIInstrument*)u sendMIDIEvent:e.status data1:a data2:z];return YES;}
+        if(u.audioUnit&&MusicDeviceMIDIEvent(u.audioUnit,e.status,a,z,0)==noErr)return YES;
+        AUScheduleMIDIEventBlock schedule=u.AUAudioUnit.scheduleMIDIEventBlock;if(schedule){uint8_t bytes[]={e.status,a,z};size_t len=((e.status&0xf0)==0xc0||(e.status&0xf0)==0xd0)?2:3;schedule(AUEventSampleTimeImmediate,0,len,bytes);return YES;}
+    }else{
+        Bytes data=e.bytes;if(e.status==0xf0)data.insert(data.begin(),0xf0);if(data.empty())return YES;
+        if(u.audioUnit&&MusicDeviceSysEx(u.audioUnit,data.data(),(UInt32)data.size())==noErr)return YES;
+        AUScheduleMIDIEventBlock schedule=u.AUAudioUnit.scheduleMIDIEventBlock;if(schedule){schedule(AUEventSampleTimeImmediate,0,data.size(),data.data());return YES;}
+    }return NO;
+}
+- (void)pumpOfflineBounce:(NSTimer*)timer{
+    (void)timer;OfflineBounce*b=self.offlineBounce;if(!b)return;NSError*e=nil;double deadline=NSProcessInfo.processInfo.systemUptime+.035;
+    @try{do{
+        while(b->next<b->events.size()&&b->events[b->next].frame<=b->written){if(![self sendOfflineEvent:b->events[b->next++]]){[self finishOfflineBounce:NO reason:@"Un Audio Unit non accetta MIDI durante il render offline"];return;}}
+        int64_t remaining=b->limit-b->written;if(remaining<=0){[self finishOfflineBounce:YES reason:nil];return;}
+        if(b->next<b->events.size())remaining=std::min(remaining,b->events[b->next].frame-b->written);
+        AVAudioFrameCount count=(AVAudioFrameCount)std::min<int64_t>(4096,remaining);if(!count)continue;
+        auto status=[self.engine renderOffline:count toBuffer:b.buffer error:&e];
+        if(status==AVAudioEngineManualRenderingStatusCannotDoInCurrentContext||status==AVAudioEngineManualRenderingStatusInsufficientDataFromInputNode){if(++b->retries>2000){[self finishOfflineBounce:NO reason:@"Audio Unit non pronto per il render offline"];return;}break;}
+        if(status!=AVAudioEngineManualRenderingStatusSuccess||!b.buffer.frameLength){[self finishOfflineBounce:NO reason:e.localizedDescription?:@"Render offline interrotto"];return;}
+        b->retries=0;if(![b.file writeFromBuffer:b.buffer error:&e]){[self finishOfflineBounce:NO reason:e.localizedDescription?:@"Errore di scrittura del file"];return;}b->written+=b.buffer.frameLength;
+    }while(NSProcessInfo.processInfo.systemUptime<deadline);
+    }@catch(NSException*x){[self finishOfflineBounce:NO reason:x.reason];return;}
+    double percent=100.*b->written/std::max<int64_t>(1,b->limit);self.bounceProgress.doubleValue=percent;[self message:[NSString stringWithFormat:@"Esportazione offline · %.0f%%",percent]];
+}
+- (void)finishOfflineBounce:(BOOL)complete reason:(NSString*)reason{
+    OfflineBounce*b=self.offlineBounce;if(!b)return;[b.pump invalidate];b.pump=nil;
+    @try{[self pause];[self.engine stop];if(self.engine.isInManualRenderingMode)[self.engine disableManualRenderingMode];}@catch(NSException*x){NSLog(@"Restore audio: %@",x);}
+    b.file=nil;self.offlineBounce=nil;busy=NO;cursor=bounceOldCursor;if(self.sequence)self.sequence.currentPositionInBeats=cursor;
+    if(self.bouncePanel){[self.window endSheet:self.bouncePanel];[self.bouncePanel orderOut:nil];self.bouncePanel=nil;self.bounceProgress=nil;}
+    NSError*e=nil;NSFileManager*fm=NSFileManager.defaultManager;BOOL ok=NO;
+    if(complete&&b->written>=b->limit){if([fm fileExistsAtPath:b.destination.path])ok=[fm replaceItemAtURL:b.destination withItemAtURL:b.url backupItemName:nil options:0 resultingItemURL:NULL error:&e];else ok=[fm moveItemAtURL:b.url toURL:b.destination error:&e];}
+    if(!ok)[fm removeItemAtURL:b.url error:NULL];[self rebuildGraph];[self syncInspector];[self message:ok?[NSString stringWithFormat:@"%@ esportato · rendering offline",b.formatName]:reason?:e.localizedDescription?:@"Esportazione interrotta"];
 }
 - (void)finishBounce:(BOOL)complete {
     MixCapture*cap=self.capture;if(!cap)return;cap->armed=false;[self pause];[self.engine stop];if(bounceTap){[self.engine.mainMixerNode removeTapOnBus:0];bounceTap=NO;}cap.file=nil;
@@ -105,3 +181,4 @@
     if(complete&&!cap->failed.load()&&cap->written.load()>=cap.limit){BOOL ok;if([[NSFileManager defaultManager]fileExistsAtPath:dest.path])ok=[[NSFileManager defaultManager]replaceItemAtURL:dest withItemAtURL:source backupItemName:nil options:0 resultingItemURL:NULL error:&e];else ok=[[NSFileManager defaultManager]moveItemAtURL:source toURL:dest error:&e];if(ok){[self message:@"Mix WAV a 24 bit esportato"];return;}[self message:e.localizedDescription?:@"Impossibile salvare WAV"];}
     else [self message:cap->failed.load()?@"Errore di scrittura WAV":@"Esportazione interrotta"];[[NSFileManager defaultManager]removeItemAtURL:source error:NULL];
 }
+

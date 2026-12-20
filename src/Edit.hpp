@@ -35,6 +35,44 @@ inline Tick pianoTick(int ppq,double beat,double grid,bool floorCell=false){
     return std::clamp<Tick>(llround(std::min(beat,0xfffffff/(double)ppq)*ppq),0,0xfffffff);
 }
 inline bool sameNote(const Note&a,const Note&b){return a.start==b.start&&a.end==b.end&&a.pitch==b.pitch&&a.velocity==b.velocity&&a.channel==b.channel;}
+// Atomic editing of an arbitrary set of notes, without deleting notes,
+// controllers, program changes or pedal data outside the selected set.
+inline bool samePlacement(const Note&a,const Note&b){return a.start==b.start&&a.end==b.end&&a.pitch==b.pitch&&a.channel==b.channel;}
+inline std::vector<size_t> findNotes(const std::vector<Note>&notes,const std::vector<Note>&wanted){
+    std::vector<size_t> result;std::set<size_t> used;
+    for(auto&w:wanted){size_t found=notes.size();for(size_t i=0;i<notes.size();i++)if(!used.count(i)&&sameNote(notes[i],w)){if(found==notes.size())found=i;if(notes[i].on==w.on&&notes[i].off==w.off){found=i;break;}}if(found<notes.size()){used.insert(found);result.push_back(found);}}
+    std::sort(result.begin(),result.end());return result;
+}
+inline void replaceNotes(Track&t,const std::vector<size_t>&indices,const std::vector<Note>&replacements){
+    auto old=t.notes();std::set<size_t> selected(indices.begin(),indices.end());if(selected.size()!=indices.size())throw std::runtime_error("Selezione duplicata");for(size_t i:selected)if(i>=old.size())throw std::runtime_error("La selezione delle note è cambiata");
+    for(auto&n:replacements)if(n.start<0||n.end<=n.start||n.end>0xfffffff||n.pitch<0||n.pitch>127||n.velocity<1||n.velocity>127||n.channel<0||n.channel>15)throw std::runtime_error("Valori MIDI fuori gamma");
+    // Velocity-only changes preserve even intentionally overlapping source notes,
+    // note-off velocity, event order and release/controller data byte for byte.
+    bool velocityOnly=indices.size()==replacements.size();for(size_t j=0;velocityOnly&&j<indices.size();j++)velocityOnly=samePlacement(old[indices[j]],replacements[j]);
+    if(velocityOnly){for(size_t j=0;j<indices.size();j++)t.events[old[indices[j]].on].bytes[1]=(uint8_t)replacements[j].velocity;return;}
+    std::map<int,std::vector<Note>> occupied;for(size_t i=0;i<old.size();i++)if(!selected.count(i))occupied[old[i].channel*128+old[i].pitch].push_back(old[i]);
+    for(auto&n:replacements){auto&lane=occupied[n.channel*128+n.pitch];for(auto&other:lane)if(n.start<other.end&&n.end>other.start)throw std::runtime_error("Operazione annullata: note sovrapposte della stessa altezza/canale. Riduci la durata o cambia destinazione.");lane.push_back(n);}
+    Track next=t;std::set<size_t> erased;for(auto i:indices){erased.insert(old[i].on);erased.insert(old[i].off);}
+    std::vector<Event> events;events.reserve(next.events.size()+replacements.size()*2);for(size_t j=0;j<next.events.size();j++)if(!erased.count(j))events.push_back(next.events[j]);
+    for(auto&n:replacements){Event on{n.start,(uint8_t)(0x90|n.channel),0,{(uint8_t)n.pitch,(uint8_t)n.velocity}},off{n.end,(uint8_t)(0x80|n.channel),0,{(uint8_t)n.pitch,0}};
+        // Reuse the release velocity of an edited source note, where available.
+        if(erased.count(n.on)&&erased.count(n.off)&&n.on<t.events.size()&&n.off<t.events.size()&&t.events[n.on].on()&&t.events[n.off].off()){off=t.events[n.off];off.tick=n.end;off.status=(uint8_t)((off.status&0xf0)|n.channel);off.bytes[0]=(uint8_t)n.pitch;}
+        events.push_back(on);events.push_back(off);
+    }
+    next.events=std::move(events);if(!next.musical())next.events.push_back({0,0xb0,0,{123,0}});sortEvents(next);t=std::move(next);
+}
+inline double quantizeBeat(double beat,double grid,double swing){
+    if(!std::isfinite(beat)||!std::isfinite(grid)||grid<=0)return beat;swing=std::clamp(swing,.5,.75);double cell=floor(beat/grid),best=0,distance=1e30;
+    for(long long k=std::max<long long>(0,(long long)cell-2);k<=(long long)cell+2;k++){double at=(k+(k%2?2*swing-1:0))*grid;double dist=fabs(beat-at);if(dist<distance){distance=dist;best=at;}}return best;
+}
+inline std::vector<Note> quantizedNotes(const std::vector<Note>&all,const std::vector<size_t>&indices,int ppq,double grid,double strength,double swing,bool duration,bool avoidOverlap){
+    if(ppq<=0||grid<=0||!std::isfinite(grid))throw std::runtime_error("Griglia non valida");strength=std::clamp(strength,0.,1.);std::vector<Note> result;std::map<size_t,size_t> indexMap;auto combined=all;
+    for(auto i:indices){if(i>=all.size()||indexMap.count(i))throw std::runtime_error("Selezione MIDI non valida");Note n=all[i];Tick len=n.end-n.start;double target=quantizeBeat((double)n.start/ppq,grid,swing)*ppq;n.start=std::clamp<Tick>(llround(n.start+(target-n.start)*strength),0,0xffffffe);
+        if(duration){double newLen=std::max(grid,round(len/(grid*ppq))*grid)*ppq;len=std::max<Tick>(1,llround(len+(newLen-len)*strength));}n.end=std::min<Tick>(0xfffffff,n.start+len);indexMap[i]=result.size();result.push_back(n);combined[i]=n;}
+    if(avoidOverlap){std::map<int,std::vector<size_t>> lanes;for(size_t i=0;i<combined.size();i++)lanes[combined[i].channel*128+combined[i].pitch].push_back(i);
+        for(auto&entry:lanes){auto&lane=entry.second;std::stable_sort(lane.begin(),lane.end(),[&](size_t a,size_t b){return combined[a].start<combined[b].start;});for(size_t j=1;j<lane.size();j++){auto a=lane[j-1],b=lane[j];auto f=indexMap.find(a);if(f!=indexMap.end()&&combined[a].start<combined[b].start&&combined[a].end>combined[b].start){combined[a].end=combined[b].start;result[f->second].end=combined[b].start;}}}}
+    return result;
+}
 inline int transposedKey(int fifths,int shift){
     int tonic=((7*fifths+shift)%12+12)%12,best=0,cost=99;
     for(int f=-7;f<=7;f++)if(((7*f)%12+12)%12==tonic){
@@ -69,3 +107,4 @@ inline size_t barAtSeconds(const Midi&m,const std::vector<score::Measure>&bars,d
     return lo;
 }
 }
+

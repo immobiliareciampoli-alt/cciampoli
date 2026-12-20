@@ -16,5 +16,13 @@ int main(){
     edit::changeNote(t,1,669,360,69,90,3,true);assert(t.notes().size()==1&&edit::sameNote(t.notes()[0],orig.notes()[0]));
     bool rejected=false;try{edit::changeNote(t,t.notes().size(),120,120,60,90,3);}catch(const std::exception&){rejected=true;}assert(rejected&&t.notes().size()==1);
     Midi m;m.tracks={t};m.tracks[0].route=-1;auto round=read(write(m));assert(edit::sameNote(round.tracks[0].notes()[0],orig.notes()[0]));
+    Track group;group.events={{0,0xb0,0,{64,127}},{19,0x90,0,{60,42}},{139,0x80,0,{60,11}},{57,0x90,0,{64,101}},{177,0x80,0,{64,17}},{503,0x90,0,{67,76}},{623,0x80,0,{67,9}}};edit::sortEvents(group);auto before=group.notes();
+    auto altered=std::vector<Note>{before[0],before[2]};altered[0].velocity=33;altered[1].velocity=98;edit::replaceNotes(group,{0,2},altered);auto after=group.notes();assert(after[0].velocity==33&&after[1].velocity==101&&after[2].velocity==98);assert(group.events[after[0].off].bytes[1]==11);
+    auto q=edit::quantizedNotes(after,{0,2},480,.25,.5,.5,false,false);assert(q[0].start==10&&q[0].end-q[0].start==120&&q[1].start==492&&q[1].velocity==98);edit::replaceNotes(group,{0,2},q);assert(group.notes()[1].start==57);
+    auto current=group.notes();auto split=current[0];auto second=split;split.end=split.start+40;second.start=split.end;edit::replaceNotes(group,{0},{split,second});assert(group.notes().size()==4);assert(group.notes()[0].end==group.notes()[1].start);
+    assert(fabs(edit::quantizeBeat(.30,.25,.6)-.30)<.001);assert(fabs(edit::quantizeBeat(.34,1./3.,.5)-1./3.)<.001);
+    auto copy=group.notes();auto n=copy.front();n.start+=1000;n.end+=1000;edit::replaceNotes(group,{}, {n});assert(group.notes().size()==5);edit::replaceNotes(group,{0,2},{});assert(group.notes().size()==3);
+    bool pedal=false;for(auto&e:group.events)if(e.status==0xb0&&e.bytes==Bytes{64,127})pedal=true;assert(pedal);
     std::cout<<"Piano core: free/grid insertion, move, pitch, resize, delete, routing, controllers and MIDI roundtrip passed.\n";
 }
+

@@ -1,4 +1,4 @@
-CIAPÒ STUDIO / 0.9.6
+CIAPÒ STUDIO / 0.9.7
 Ambiente di composizione MIDI nativo per macOS · Prototipo sperimentale
 
 INSTALLAZIONE
@@ -242,3 +242,15 @@ NOVITÀ 0.9.6 — TRACCE & VOCE
   un'alternativa esplicita che trasmette l'audio ad Apple. Si può annullare.
   OpenAI resta opzionale, con chiave e fatturazione separate. Il riconoscimento
   del canto, la disponibilità del servizio e i permessi vanno provati sul Mac.
+
+NOVITÀ 0.9.7 — PIANO ROLL & ESPORTAZIONE
+• Clic singolo seleziona una nota, ⌘-clic alterna, ⇧-clic aggiunge, trascina
+  sullo sfondo per selezionare un rettangolo. Trascina il centro per spostare;
+  zoom + e bordi sinistro/destra per ridimensionare; Forbici per dividere.
+• Velocity sotto le note; modifica relativa, assoluta o proporzionale.
+• Quantizza note selezionate o tutta la traccia: griglia, terzine, intensità,
+  swing, durata opzionale. ⌘Z annulla l’operazione.
+• Esporta brano: WAV 16/24 bit, AIFF 24 bit, M4A AAC, MIDI. Audio stereo
+  renderizzato offline senza metronomo e senza riproduzione, coda FX 2 s.
+  La velocità dipende dagli strumenti/effetti AU. Se un plugin rifiuta il
+  render offline, l'esportazione viene interrotta senza sostituire il file.

@@ -1,4 +1,4 @@
-# Ciapò Studio 0.9.6 — Workspace & Voice Edition
+# Ciapò Studio 0.9.7 — MIDI & Offline Export Edition
 
 Prototipo macOS per composizione MIDI, piano roll, Score, MusicXML e PDF, accordi e testo, mixer multitraccia e Audio Units. Progetti .ciapo con MIDI originale e modificato, mixer, stato AU quando disponibile e supporti audio incorporati.
 
@@ -31,3 +31,5 @@ e quantizzazione visiva del ritmo facoltativa.
 
 
 0.9.6: righe di traccia sincronizzate con l’arrangiamento e selezione grafite; riconoscimento vocale a intervalli brevi, con alternativa Apple online esplicita e annullamento. I servizi effettivi richiedono test sul Mac dell’utente.
+
+0.9.7: Piano roll a selezione libera, modifica multipla, velocity grafica e numerica, quantizzazione con forza/swing/terzine/durata, e render offline del master con WAV 16/24 bit, AIFF 24 bit, M4A AAC e MIDI. I plugin di terze parti devono supportare il rendering offline.
